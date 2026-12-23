@@ -434,8 +434,8 @@ function notInterpolable(reference: string, ctx: AliasContext, resolvedTo: strin
  *
  * W3C DTCG §5.2.2 orders type resolution as: the token's own `$type`, else the
  * resolved type of the token it references, else the nearest parent group's
- * `$type`. This covers the middle rung, following a chain of references until
- * one of them settles the type.
+ * `$type`. This covers the middle rung. The resolved type of the token it
+ * references is found by the same three rungs, so the function calls itself.
  *
  * Returns `null` rather than throwing on a broken or circular chain: the value
  * resolution that follows reports those with far better context, and raising
@@ -445,44 +445,30 @@ function notInterpolable(reference: string, ctx: AliasContext, resolvedTo: strin
  * @param collection - The collection that owns the token
  * @param mode - A concrete mode name
  * @param originPath - The token's collection-relative path
+ * @param seen - The paths already followed, which end a cycle
  * @returns The inherited type, or `null` if none can be determined this way
  */
-export function resolveTypeThroughAlias(value: unknown, collection: Collection, mode: string, originPath: string): string | null {
-  const seen = new Set<string>([cycleKey(collection.name, originPath)]);
-  let current = value;
+export function resolveTypeThroughAlias(
+  value: unknown,
+  collection: Collection,
+  mode: string,
+  originPath: string,
+  seen: readonly string[] = [originPath],
+): string | null {
+  if (!isWholeReference(value)) return null;
+  const path = (value as string).slice(1, -1);
 
-  while (isWholeReference(current)) {
-    const path = (current as string).slice(1, -1);
-
-    try {
-      parseReferencePath(path);
-    } catch {
-      return null;
-    }
-
-    const key = cycleKey(collection.name, path);
-    if (seen.has(key)) {
-      return null;
-    }
-    seen.add(key);
-
-    const target = collection.getToken(path, mode);
-    if (!target) {
-      return null;
-    }
-
-    if (target.$type) {
-      return target.$type;
-    }
-
-    // The target has no explicit type either. If it is itself a reference,
-    // keep following; otherwise fall back to its own group inheritance.
-    if (!isWholeReference(target.$value)) {
-      return inheritedAttribute(collection, path, '$type', mode) ?? null;
-    }
-
-    current = target.$value;
+  try {
+    parseReferencePath(path);
+  } catch {
+    return null;
   }
 
-  return null;
+  const target = seen.includes(path) ? null : collection.getToken(path, mode);
+  if (!target) return null;
+  return (
+    target.$type ||
+    resolveTypeThroughAlias(target.$value, collection, mode, path, [...seen, path]) ||
+    inheritedAttribute(collection, path, '$type', mode)
+  );
 }

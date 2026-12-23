@@ -650,6 +650,22 @@ describe('type resolution through a reference (§5.2.2)', () => {
     assert.strictEqual(resolveTypeThroughAlias('{space.md}', collection, 'default', 'alias'), 'dimension');
   });
 
+  it('takes the group type of a reference on the way when the token at its end has none', () => {
+    const collection = new Collection('theme');
+    collection.setToken('prim.md', new DesignToken(PX16, ''));
+    collection.setGroupAttribute('space', '$type', 'dimension');
+    collection.setToken('space.md', new DesignToken('{prim.md}', ''));
+    collection.setToken('button.pad', new DesignToken('{space.md}', ''));
+
+    // Each token takes the resolved type of the one it references, so the two agree.
+    assert.strictEqual(resolveTypeThroughAlias('{prim.md}', collection, 'default', 'space.md'), null);
+    assert.strictEqual(resolveTypeThroughAlias('{space.md}', collection, 'default', 'button.pad'), 'dimension');
+    const system = new DesignSystem();
+    system.addCollection(collection);
+    assert.strictEqual(system.resolveToken('theme.space.md')?.$type, 'dimension');
+    assert.strictEqual(system.resolveToken('theme.button.pad')?.$type, 'dimension');
+  });
+
   it('derives no type from a partially interpolated string', () => {
     const collection = build('theme', {
       'space.md': new DesignToken(PX16, 'dimension'),
