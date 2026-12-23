@@ -178,7 +178,9 @@ export async function load(given: string | string[], { read, name, overrides }: 
       throw new InvalidReferenceError(`${where} names a URI; only relative and absolute file paths are followed.`);
     }
 
-    const [path, fragment = ''] = ref.split('#');
+    // Cut at the first '#' only: a set copied in from another document has one in its name.
+    const [path, ...rest] = ref.split('#');
+    const fragment = rest.join('#');
     const location = path === '' ? at : joinLocation(at, path);
     const where = mapped === undefined ? written : `${written} (mapped to "${location}")`;
     if (fragment && !fragment.startsWith('/'))

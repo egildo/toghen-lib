@@ -293,6 +293,22 @@ describe('load follows other resolver documents', () => {
     assert.ok(refs.length > 0 && refs.every((ref) => ref.startsWith('"$ref":"#')), refs.join(' '));
   });
 
+  it('loads its own bundle again, as the entry and named by another document', async () => {
+    const { document } = await load('ui/card/card.resolver.json', files(SHARED));
+    const names = Object.keys(document.sets!).filter((name) => name.includes('#'));
+    assert.ok(names.length > 0);
+    const outer = {
+      version: '2025-11-01',
+      name: 'ds',
+      resolutionOrder: document.resolutionOrder.map((item) => ({ $ref: `bundle.json${(item as { $ref: string }).$ref}` })),
+    };
+    const fs = files({ 'bundle.json': document, 'outer.json': outer });
+    for (const entry of ['bundle.json', 'outer.json']) {
+      const again = new Resolver((await load(entry, fs)).document);
+      assert.deepEqual(again.resolve({ theme: 'dark' }), new Resolver(document).resolve({ theme: 'dark' }), entry);
+    }
+  });
+
   it('copies a set called __proto__', async () => {
     const fs = files({
       'a.json':
