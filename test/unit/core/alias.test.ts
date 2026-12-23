@@ -561,6 +561,34 @@ describe('alias resolution — partial-string interpolation', () => {
     assert.strictEqual(resolve(collection, 'text'), '#ff0000 color(display-p3 0 1 0) color(srgb 0.25 0.5 0.75)');
   });
 
+  it('refuses a colour that cannot be written, naming the token that holds the string', () => {
+    const collection = build('ds', {
+      // Untyped, so nothing checked them when they were stored.
+      ink: new DesignToken({ colorSpace: 'display-p3-linear', components: [0, 0, 0] }, ''),
+      paper: new DesignToken({ colorSpace: 'srgb', components: [1, 1] }, ''),
+      line: new DesignToken('1px solid {ink}', 'string'),
+      edge: new DesignToken('1px solid {paper}', 'string'),
+      broken: new DesignToken('{nope}', 'color'),
+    });
+    assert.throws(() => resolve(collection, 'line'), {
+      name: 'InvalidInterpolationError',
+      reference: '{ink}',
+      tokenPath: 'ds.line',
+      message:
+        'Reference {ink} inside the string value of token "ds.line" at $value (mode "default") resolved to a colour ' +
+        "that cannot be written: Color space 'display-p3-linear' is not supported.",
+    });
+    assert.throws(() => resolve(collection, 'edge'), {
+      name: 'InvalidInterpolationError',
+      tokenPath: 'ds.edge',
+      message: /a colour that cannot be written: components must have 3 items/,
+    });
+    // One such token does not hide the others from check().
+    assert.deepStrictEqual(collection.check().unresolvable, [
+      { path: 'broken', mode: 'default', reference: '{nope}', reason: 'not-found' },
+    ]);
+  });
+
   it('interpolates transparent as #00000000, not #0000000000', () => {
     const collection = build('theme', {
       'color.clear': new DesignToken('transparent', 'color'),

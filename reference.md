@@ -557,7 +557,7 @@ and the error's `reason`, or `'circular'` for a cycle. A token that reaches the 
 reference is listed too, with the reference that failed. In a cycle, each token on it is listed, with the reference
 that closes the cycle back to it: for `a` → `{b}` and `b` → `{a}`, `a` with `{a}` and `b` with `{b}`. A
 reference written in one context only is listed in the modes that context reaches. A non-scalar interpolated into a
-string is not listed: its reference resolves.
+string is not listed, nor a colour that cannot be written: the reference resolves.
 
 ```typescript
 collection.check();
@@ -1398,7 +1398,7 @@ All are named exports supporting `instanceof` checks.
 | `InvalidTokenError` | `Collection.setToken`, `Collection.setGroupAttribute`, `Collection.getGroupAttribute`, the parts methods (`vocabularyAt()`, `partsOf()`, `partAt()`, `axesOf()`, `applies()`), `normalizeTokenValue()`, `DesignSystem.resolveValue()`, `resolveToken()`, `Resolver.valueAt()`, `contextsOf()` | A path segment that is empty or starts with `$`, a path that would make one node both a token and a group, or a group attribute set on a token's path; a group attribute name without `$`; a value its type rejects, on load or once it resolves; an invalid parts vocabulary, a key that is a value of two axes, or a path nesting two parts of one axis. The `DesignToken` constructor itself never throws |
 | `PathNotFoundError` | `DesignSystem.resolveValue()`, `cssPropertyNameOf()` | Lookup path doesn't exist |
 | `UnresolvableReferenceError` | Resolution engine | A `{reference}` inside a `$value` names no token, names a group, or is malformed; or a `$value` or a member of one is a JSON Pointer `{ "$ref": … }` (W3C §7.1.2), which is not supported yet. Extends `PathNotFoundError`; carries `reference` (a `$ref`'s pointer), `tokenPath`, `collectionName`, `mode`, `reason` (`'not-found' \| 'group' \| 'no-value' \| 'malformed' \| 'unsupported'`) |
-| `InvalidInterpolationError` | Resolution engine | A non-scalar was interpolated into a string. Extends `InvalidTokenError`; carries `reference`, `tokenPath` |
+| `InvalidInterpolationError` | Resolution engine | A non-scalar was interpolated into a string, or a colour that cannot be written, which an untyped token may hold: its space is not one lib knows, or its components are too few. Extends `InvalidTokenError`; carries `reference`, `tokenPath` |
 | `InvalidModeError` | Collection access | Specified mode doesn't exist |
 | `CollectionNotFoundError` | `DesignSystem` | A lookup path names no collection, and the system has more than one |
 | `CircularReferenceError` | Resolution engine | Token references create a cycle. From the engine, carries `reference`: the reference that closes the cycle, as written |

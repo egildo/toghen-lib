@@ -149,8 +149,8 @@ function unresolvable(
  * @throws {UnresolvableReferenceError} When a reference names no token, names a
  *   group, or is malformed, or is a JSON Pointer `$ref`, which is not supported yet
  * @throws {CircularReferenceError} When references form a cycle
- * @throws {InvalidInterpolationError} When a non-scalar is interpolated into a
- *   string
+ * @throws {InvalidInterpolationError} When a non-scalar, or a colour that cannot
+ *   be written, is interpolated into a string
  */
 export function resolveTokenValue(token: DesignToken, collection: Collection, mode: string, originPath: string): unknown {
   return walk(token.$value, {
@@ -400,17 +400,30 @@ function toInterpolable(value: unknown, reference: string, ctx: AliasContext): s
       return `${v.value}${v.unit}`;
     }
     if (typeof v.colorSpace === 'string' && Array.isArray(v.components)) {
-      return spellCssColor(value as ColorValue);
+      try {
+        return spellCssColor(value as ColorValue);
+      } catch (error) {
+        // An untyped token's colour was never checked, so its space or its components may be ones lib cannot write.
+        throw notInterpolable(reference, ctx, `a colour that cannot be written: ${(error as Error).message}`);
+      }
     }
   }
 
   const shape = Array.isArray(value) ? 'an array' : `a ${value === null ? 'null' : typeof value}`;
 
-  throw new InvalidInterpolationError(
+  throw notInterpolable(
+    reference,
+    ctx,
+    `${shape}, which cannot be interpolated into a string. Use the reference as the entire $value instead.`,
+  );
+}
+
+/** Builds an `InvalidInterpolationError` that names the reference and the token whose string holds it. */
+function notInterpolable(reference: string, ctx: AliasContext, resolvedTo: string): InvalidInterpolationError {
+  return new InvalidInterpolationError(
     `Reference ${reference} inside the string value of token ` +
       `"${ctx.collection.name}.${ctx.originPath}" at ${formatValuePath(ctx.valuePath)} ` +
-      `(mode "${ctx.mode}") resolved to ${shape}, which cannot be interpolated into a ` +
-      `string. Use the reference as the entire $value instead.`,
+      `(mode "${ctx.mode}") resolved to ${resolvedTo}`,
     reference,
     `${ctx.collection.name}.${ctx.originPath}`,
   );

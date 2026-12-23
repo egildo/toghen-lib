@@ -246,7 +246,7 @@ The W3C format requires tools to report unresolvable and circular references
 | Path shape can never name a token (`{a..b}`, `{$x}`) | `UnresolvableReferenceError` | `malformed` |
 | A JSON Pointer `$ref` as a value or a member (§7.1.2), not supported yet | `UnresolvableReferenceError` | `unsupported` |
 | Reference chain loops | `CircularReferenceError` | — |
-| Non-scalar interpolated into a string | `InvalidInterpolationError` | — |
+| Non-scalar, or a colour that cannot be written, interpolated into a string | `InvalidInterpolationError` | — |
 
 `UnresolvableReferenceError` extends `PathNotFoundError`, so existing
 `instanceof` handling keeps working; the subclass distinguishes *whose* path is

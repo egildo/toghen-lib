@@ -162,7 +162,7 @@ export class DesignSystem {
    * @throws {UnresolvableReferenceError} When a reference names no token, names a
    *   group, or is malformed
    * @throws {CircularReferenceError} When references form a cycle
-   * @throws {InvalidInterpolationError} When a non-scalar is interpolated into a string
+   * @throws {InvalidInterpolationError} When a non-scalar, or a colour that cannot be written, is interpolated into a string
    * @throws {InvalidTokenError} When a value written with a reference resolves into one its type
    *   cannot compute (a `dimension` that resolves to `'8px 12px'`, a colour mixing `currentColor`),
    *   naming the token, the mode, the member and the reason
