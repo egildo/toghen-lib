@@ -112,6 +112,8 @@ function holesOf(links: ChainLink[], hasBase: boolean): Array<Record<string, str
 export class ChainIndex {
   /** Every path at which some entry defines a `$value`. */
   readonly tokenPaths = new Set<string>();
+  /** Each token with a token inside it, in some entry or once they are merged, and the one inside. */
+  readonly nested: Array<[outer: string, inner: string]> = [];
   private readonly cache = new Map<string, Analysis>();
   private readonly reaching = new Map<string, Set<string>>();
 
@@ -135,6 +137,11 @@ export class ChainIndex {
       }
     };
     for (const e of entries) for (const s of e.kind === 'set' ? [e.struct] : Object.values(e.contexts)) collect(s, []);
+    for (const inner of this.tokenPaths) {
+      for (let i = inner.indexOf('.'); i > 0; i = inner.indexOf('.', i + 1)) {
+        if (this.tokenPaths.has(inner.slice(0, i))) this.nested.push([inner.slice(0, i), inner]);
+      }
+    }
   }
 
   /** The token a path names, and the link it starts at: a generated path starts at its link. */

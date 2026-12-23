@@ -699,6 +699,19 @@ describe('Resolver — a node cannot be both a token and a group', () => {
     assert.throws(() => new Resolver(doc(...sources.reverse())).resolveContextsToDesignSystem(), refusal);
   });
 
+  it('refuses either of the two, and what references them, in valueAt(), and answers for the rest', () => {
+    const both = { color: { brand: { ...colour(0), hover: colour(1) } } };
+    const alias = { $type: 'color', $value: '{color.brand.hover}' };
+    const resolver = new Resolver(doc(both, { alias, other: colour(0.5) }));
+    for (const path of ['color.brand', 'color.brand.hover', 'alias']) assert.throws(() => resolver.valueAt(path), refusal, path);
+    assert.deepEqual(resolver.valueAt('other'), srgb(0.5, 0.5, 0.5));
+
+    const contexts = { a: [{ color: { brand: colour(0) } }], b: [{ color: { brand: { hover: colour(1) } } }] };
+    const apart = new Resolver({ ...doc(), modifiers: { m: { contexts } }, resolutionOrder: [{ $ref: '#/modifiers/m' }] });
+    assert.deepEqual(apart.valueAt('color.brand', { m: 'a' }), srgb(0, 0, 0));
+    assert.deepEqual(apart.valueAt('color.brand.hover', { m: 'b' }), srgb(1, 1, 1));
+  });
+
   it('loads a token with a key beside its $value that holds no token', () => {
     const noted = { ...colour(0), comment: 'x', attributes: { category: 'brand', tags: ['a'] } };
     const collection = new Resolver(doc({ color: { brand: noted } })).resolveToDesignSystem().getCollection('ds')!;

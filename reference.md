@@ -1167,7 +1167,7 @@ resolver.valueAt('button.bg', { tone: 'primary' });
 
 A non-factorable token still resolves: the call answers early-bound for it. The name differs from `DesignSystem.resolveToken()`, which returns a `DesignToken | null`; this method returns a value.
 
-**Throws** `PathNotFoundError` for an unknown path, and for a hole (the message names the cell); `InvalidInputError`; and the reference errors of `resolveValue()`. A value written with a reference is computed as `resolveValue()` computes it, and one its type cannot compute throws `InvalidTokenError`. The answer is built in a collection named `resolved`, so the message names the token `resolved.<path>`: `Token "resolved.shadow.raised" (mode "default"): color: …`.
+**Throws** `PathNotFoundError` for an unknown path, and for a hole (the message names the cell); `InvalidInputError`; and the reference errors of `resolveValue()`. A value written with a reference is computed as `resolveValue()` computes it, and one its type cannot compute throws `InvalidTokenError`, as does a token, asked or referenced, that is also a group under `input`. The answer is built in a collection named `resolved`, so the message names the token `resolved.<path>`: `Token "resolved.shadow.raised" (mode "default"): color: …`.
 
 ### Errors
 

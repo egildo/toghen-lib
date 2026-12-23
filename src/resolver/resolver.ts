@@ -709,6 +709,12 @@ export class Resolver {
         if (key === path) throw new PathNotFoundError(`"${path}" has no value under ${JSON.stringify(input)}: no entry defines it there.`);
         continue;
       }
+      // Refused as the builds refuse it, but only where both are tokens under `input`.
+      for (const [outer, inner] of ix.nested) {
+        if ((token === outer || token === inner) && [outer, inner].every((p) => ix.evalProp(p, 0, '$value', ctx, earlyRead))) {
+          throw new InvalidTokenError(`Cannot add '${inner}': '${outer}' is already a token, so it cannot also be a group.`);
+        }
+      }
       const node: Record<string, any> = { $value: value.v };
       for (const prop of LEAF_PROPERTIES.slice(1)) {
         const p = ix.evalProp(token, 0, prop, ctx, earlyRead);
