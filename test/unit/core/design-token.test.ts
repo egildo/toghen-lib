@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import { resolveTokenValue } from '../../../src/core/alias.js';
+import { Collection } from '../../../src/core/collection.js';
 import { DesignToken } from '../../../src/core/design-token.js';
 
 describe('DesignToken', () => {
@@ -46,5 +48,28 @@ describe('DesignToken: safe sharing', () => {
     });
     assert.deepStrictEqual(token.$value, { colorSpace: 'srgb', components: [1, 0, 0] });
     assert.deepStrictEqual(token.$extensions, { 'org.example': { note: 'kept' } });
+  });
+
+  it('keeps a key of any name, and takes a value with no prototype', () => {
+    const named = { hasOwnProperty: 1, constructor: 2, toString: 3 };
+    const token = new DesignToken(named, 'object', '', named);
+    assert.deepStrictEqual(token.$value, named);
+    assert.deepStrictEqual(token.$extensions, named);
+
+    const bare = Object.assign(Object.create(null), { a: { b: 1 } });
+    assert.deepStrictEqual(new DesignToken(bare, 'object').$value, { a: { b: 1 } });
+  });
+
+  it('keeps a __proto__ key as a key, never as the prototype of what it stores', () => {
+    const written = JSON.parse('{ "__proto__": { "a": 1 }, "b": 2 }');
+    const token = new DesignToken(written, 'object', '', written);
+    for (const stored of [token.$value, token.$extensions]) {
+      assert.deepStrictEqual(Object.keys(stored), ['__proto__', 'b']);
+      assert.strictEqual(Object.getPrototypeOf(stored), Object.prototype);
+    }
+    const c = new Collection('ds');
+    c.setToken('raw', token);
+    const resolved = resolveTokenValue(token, c, 'default', 'raw') as object;
+    assert.strictEqual(JSON.stringify(resolved), '{"__proto__":{"a":1},"b":2}');
   });
 });

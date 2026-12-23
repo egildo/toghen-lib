@@ -300,12 +300,6 @@ export class DesignToken {
       return Object.freeze(value.map((item) => this.deepClone(item)));
     }
 
-    const cloned: any = {};
-    for (const key in value) {
-      if (value.hasOwnProperty(key)) {
-        cloned[key] = this.deepClone(value[key]);
-      }
-    }
-    return Object.freeze(cloned);
+    return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, member]) => [key, this.deepClone(member)])));
   }
 }

@@ -201,11 +201,7 @@ function walk(value: unknown, ctx: AliasContext): unknown {
         'a JSON Pointer $ref (W3C DTCG §7.1.2) is not supported yet; write the reference as {path}',
       );
     }
-    const resolved: Record<string, unknown> = {};
-    for (const [key, member] of Object.entries(value as Record<string, unknown>)) {
-      resolved[key] = walk(member, descend(ctx, key));
-    }
-    return resolved;
+    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, walk(member, descend(ctx, key))]));
   }
 
   return value;
