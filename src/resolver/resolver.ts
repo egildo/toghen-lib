@@ -759,10 +759,6 @@ export class Resolver {
     // Collect all effective modifiers: top-level + inline in resolutionOrder
     const allModifiers = this.collectEffectiveModifiers();
 
-    if (allModifiers.size === 0) {
-      return {};
-    }
-
     // Build a lower-case key → original-key index for all modifiers
     const modifierIndex = new Map<string, string>(Array.from(allModifiers.keys()).map((k) => [k.toLowerCase(), k]));
 

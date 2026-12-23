@@ -313,6 +313,19 @@ describe('Resolver — input validation', () => {
     );
   });
 
+  it('throws InvalidInputError for any key when the document has no modifiers', () => {
+    const resolver = new Resolver({
+      version: '2025-11-01',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(1) } }] } },
+      resolutionOrder: [{ $ref: '#/sets/s' }],
+    });
+    const input = { theme: 'dark' };
+    for (const ask of [() => resolver.resolve(input), () => resolver.valueAt('gap', input), () => resolver.getModeName(input)]) {
+      assert.throws(ask, { name: 'InvalidInputError', message: 'Input key "theme" does not correspond to any declared modifier.' });
+    }
+    assert.deepEqual(resolver.valueAt('gap', {}), px(1));
+  });
+
   it('throws InvalidInputError for an invalid context value', () => {
     const resolver = new Resolver(themeDoc());
     assert.throws(
