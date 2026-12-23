@@ -1,6 +1,6 @@
 # @toghen/lib — Technical Specifications
 
-> **Audience:** developers, AI coding agents, and contributors.
+> **Audience:** developers and contributors.
 > For the user manual and examples, see [guide.md](./guide.md).
 > For the API surface, see [reference.md](./reference.md).
 
