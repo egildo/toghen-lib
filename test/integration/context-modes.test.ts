@@ -251,6 +251,27 @@ describe('a mode named by contexts whose names hold a space or an equals sign', 
     );
     assert.throws(() => collection.modeNamed('theme=dark size=b'), /modifier 'theme' has no context 'dark size=b'/);
   });
+
+  it('drops nothing after a line break', () => {
+    assert.equal(collection.modeNamed('theme=dark\n  contrast=high contrast'), 'high contrast/dark/a');
+    assert.throws(() => collection.modeNamed('theme=dark\nsize=b'), /modifier 'theme' has no context 'dark\nsize=b'/);
+    assert.throws(() => collection.modeNamed('size=b\ntheme=dark'), /has no modifier 'size'/);
+  });
+
+  it('takes the longest modifier name there, which may end with the name of another or hold an equals sign', () => {
+    const contexts = { a: [], b: [] };
+    const sizes = new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      modifiers: { size: { default: 'a', contexts }, 'my size': { default: 'a', contexts }, 'size=x': { default: 'a', contexts } },
+      resolutionOrder: [{ $ref: '#/modifiers/size' }, { $ref: '#/modifiers/my size' }, { $ref: '#/modifiers/size=x' }],
+    })
+      .resolveAllToDesignSystem()
+      .getCollection('ds')!;
+    assert.equal(sizes.modeNamed('my size=b'), 'a/b/a');
+    assert.equal(sizes.modeNamed('size=x=b my size=b size=b'), 'b/b/b');
+    assert.throws(() => sizes.modeNamed('your size=b'), /'your' is not modifier=context/);
+  });
 });
 
 describe('a token defined in one context only', () => {

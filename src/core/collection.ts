@@ -346,12 +346,17 @@ export class Collection {
 
     const wanted: Record<string, string> = {};
     for (const m of modifiers) if (m.default !== undefined) wanted[m.name] = m.default;
-    // A name may hold a space or an '=', so a pair begins only at a declared modifier's name and is cut at its first '='.
-    const names = modifiers.map((m) => m.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-    for (const pair of name.trim().split(new RegExp(`\\s+(?=(?:${names})=)`, 'i'))) {
-      const [modifier, context] = pair.split(/=(.*)/);
+    // A name may hold a space or an '=', so a pair begins only at a declared modifier's name, the longest there, and
+    // its context ends where the next pair begins.
+    const names = modifiers.map((m) => m.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length);
+    const [before, ...cut] = name.trim().split(new RegExp(`(?:^|\\s+)(${names.join('|')})=`, 'i'));
+    // What stands before the first of those names is refused below, whatever it is.
+    const pairs = before ? [before.split(/=([\s\S]*)/).slice(0, 2)] : [];
+    for (let i = 0; i < cut.length; i += 2) pairs.push(cut.slice(i, i + 2));
+    for (const pair of pairs) {
+      const [modifier, context] = pair;
       if (!modifier || !context) {
-        throw new InvalidModeError(`Mode '${name}': '${pair}' is not modifier=context.`);
+        throw new InvalidModeError(`Mode '${name}': '${pair.join('=')}' is not modifier=context.`);
       }
       const found = known.get(lower(modifier));
       if (!found) {
