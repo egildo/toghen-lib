@@ -12,7 +12,7 @@
 
 import { DesignSystem } from '../core/design-system.js';
 import { Collection, type ModeModifier } from '../core/collection.js';
-import { DesignToken } from '../core/design-token.js';
+import { DesignToken, InvalidTokenError } from '../core/design-token.js';
 import {
   type ResolverDocument,
   type ResolverInput,
@@ -38,6 +38,26 @@ function unescapePointerSegment(segment: string): string {
   return segment.replace(/~1/g, '/').replace(/~0/g, '~');
 }
 
+const hasOwn = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key);
+
+/**
+ * The key of `at` a pointer segment names: the one written, or, when `at` has none of that name, the one it is
+ * percent-encoded from, since a pointer in a URI fragment may be (RFC 6901 §6). Every name taken from a pointer is
+ * read here, so the pointer and the name never disagree.
+ *
+ * @internal
+ */
+export function pointerKey(segment: string, at: object | null | undefined): string {
+  const key = unescapePointerSegment(segment);
+  if (!at || !segment.includes('%') || hasOwn(at, key)) return key;
+  try {
+    const decoded = unescapePointerSegment(decodeURIComponent(segment));
+    return hasOwn(at, decoded) ? decoded : key;
+  } catch {
+    return key; // a percent sign that encodes nothing is a letter of the name
+  }
+}
+
 /**
  * Walk a JSON Pointer path (e.g. `#/sets/foundation`) inside a document
  * and return the value at that location, or `undefined` if not found.
@@ -51,14 +71,47 @@ export function resolveJsonPointer(doc: Record<string, any>, pointer: string): a
   if (pointer === '#') return doc;
 
   const path = pointer.slice(2); // strip leading '#/'
-  const segments = path.split('/').map(unescapePointerSegment);
 
   let current: any = doc;
-  for (const segment of segments) {
+  for (const segment of path.split('/')) {
     if (current === null || typeof current !== 'object') return undefined;
-    current = (current as Record<string, any>)[segment];
+    const key = pointerKey(segment, current);
+    current = hasOwn(current, key) ? current[key] : undefined;
   }
   return current;
+}
+
+/**
+ * Refuses a list of token sources, or `resolutionOrder`, that is not an array of objects whose `$ref` is a string.
+ * `what` names the list in the message. `load` asks it of a file before it follows the references there.
+ *
+ * @internal
+ */
+export function validateSources(what: string, sources: unknown): void {
+  if (!Array.isArray(sources)) throw new ResolverValidationError(`${what} must be an array.`);
+  for (const source of sources) {
+    if (typeof source !== 'object' || source === null || Array.isArray(source)) {
+      throw new ResolverValidationError(`${what} must hold objects only, got ${JSON.stringify(source)}.`);
+    }
+    if (!isReferenceObject(source)) continue;
+    if (typeof source.$ref !== 'string') {
+      throw new ResolverValidationError(`${what} must give a $ref as a string, got ${JSON.stringify(source.$ref)}.`);
+    }
+    // Beside a pointer to a set, `sources` replaces that set's.
+    if (source.$ref.startsWith('#/sets/') && 'sources' in source) validateSources(`The "sources" of $ref "${source.$ref}"`, source.sources);
+  }
+}
+
+/**
+ * Refuses the `contexts` of `modifier` unless they are an object of such lists.
+ *
+ * @internal
+ */
+export function validateContexts(modifier: string, contexts: unknown): void {
+  if (typeof contexts !== 'object' || contexts === null || Array.isArray(contexts)) {
+    throw new ResolverValidationError(`The "contexts" of ${modifier} must be an object.`);
+  }
+  for (const [context, sources] of Object.entries(contexts)) validateSources(`Context "${context}" of ${modifier}`, sources);
 }
 
 /**
@@ -88,7 +141,7 @@ function deepMergeTokenStructures(base: Record<string, any>, incoming: Record<st
 
   for (const [key, incomingVal] of Object.entries(incoming)) {
     // Own keys only, and defined rather than assigned, so `__proto__` and `constructor` are names like any other.
-    const baseVal = Object.prototype.hasOwnProperty.call(result, key) ? result[key] : undefined;
+    const baseVal = hasOwn(result, key) ? result[key] : undefined;
     let merged: unknown;
 
     // Both sides are plain objects (i.e. token groups) → recurse
@@ -180,6 +233,7 @@ export class Resolver {
    *   - `version` is missing or not `"2025-11-01"`
    *   - An inline `resolutionOrder` item lacks `name` or `type`
    *   - `name` values are duplicated within `resolutionOrder`
+   *   - A set has no `sources`, or a modifier no `contexts`, of the right shape
    *   - A modifier has zero contexts
    *   - A modifier's `default` does not exist in its `contexts`
    */
@@ -363,7 +417,7 @@ export class Resolver {
     });
 
     const contextsOf = (input: ResolverInput): Record<string, string> => {
-      const contexts: Record<string, string> = {};
+      const contexts: Record<string, string> = Object.create(null); // written by a modifier's name, which may be `__proto__`
       const chosen = this.spelled(input);
       for (const [modifierName, modifier] of this.collectEffectiveModifiers()) {
         const context = chosen[modifierName] ?? modifier.default;
@@ -428,12 +482,11 @@ export class Resolver {
    */
   private spelled(input: ResolverInput): Record<string, string> {
     const modifiers = this.collectEffectiveModifiers();
-    return Object.fromEntries(
-      Object.entries(this.validateAndNormalizeInput(input, false)).map(([name, context]) => [
-        name,
-        Object.keys(modifiers.get(name)!.contexts).find((c) => c.toLowerCase() === context)!,
-      ]),
-    );
+    const chosen: Record<string, string> = Object.create(null); // read by a modifier's name, which may be `constructor`
+    for (const [name, context] of Object.entries(this.validateAndNormalizeInput(input, false))) {
+      chosen[name] = Object.keys(modifiers.get(name)!.contexts).find((c) => c.toLowerCase() === context)!;
+    }
+    return chosen;
   }
 
   /** Document name, if set. */
@@ -527,7 +580,7 @@ export class Resolver {
       for (const item of this.doc.resolutionOrder) {
         const name = isReferenceObject(item)
           ? item.$ref.startsWith('#/modifiers/')
-            ? item.$ref.slice('#/modifiers/'.length).split('/')[0].replace(/~1/g, '/').replace(/~0/g, '~')
+            ? pointerKey(item.$ref.slice('#/modifiers/'.length).split('/')[0], this.doc.modifiers)
             : undefined
           : (item as Partial<InlineModifier>).type === 'modifier'
             ? (item as InlineModifier).name
@@ -565,16 +618,14 @@ export class Resolver {
 
     const walk = (index: number, current: ResolverInput): void => {
       if (index >= modifiers.length) {
-        permutations.push({ ...current });
+        permutations.push(current);
         return;
       }
 
       const [modifierName, modifier] = modifiers[index];
       for (const contextName of Object.keys(modifier.contexts)) {
-        current[modifierName] = contextName;
-        walk(index + 1, current);
+        walk(index + 1, { ...current, [modifierName]: contextName });
       }
-      delete current[modifierName];
     };
 
     walk(0, {});
@@ -593,11 +644,14 @@ export class Resolver {
     const modifiers = this.collectEffectiveModifiers();
     const entries: Entry[] = this.doc.resolutionOrder.map((item) => {
       const ref = isReferenceObject(item) ? item.$ref : undefined;
-      const name = ref ? ref.split('/')[2].replace(/~1/g, '/').replace(/~0/g, '~') : (item as InlineSet | InlineModifier).name!;
       const isModifier = ref ? ref.startsWith('#/modifiers/') : (item as InlineModifier).type === 'modifier';
-      if (!isModifier) return { kind: 'set', name, struct: this.resolveOrderItem(item, {}) ?? {} };
-      const contexts: Record<string, Record<string, any>> = {};
-      const mod = modifiers.get(name)!;
+      const name = ref
+        ? pointerKey(ref.split('/')[2] ?? '', isModifier ? this.doc.modifiers : this.doc.sets)
+        : (item as InlineSet | InlineModifier).name!;
+      const mod = isModifier && modifiers.get(name);
+      // A pointer to a modifier there is none of is refused here too.
+      if (!mod) return { kind: 'set', name, struct: this.resolveOrderItem(item, {}) ?? {} };
+      const contexts: Record<string, Record<string, any>> = Object.create(null);
       for (const c of Object.keys(mod.contexts)) contexts[c] = this.resolveOrderItem(item, { [name]: c.toLowerCase() }) ?? {};
       const fallback = Object.keys(mod.contexts).find((c) => c.toLowerCase() === mod.default?.toLowerCase());
       return { kind: 'modifier', name, contexts, default: fallback };
@@ -638,11 +692,12 @@ export class Resolver {
     const earlyRead = (p: string, prop: LeafProperty) => {
       early ??= this.merged(input);
       const node = p.split('.').reduce((o: any, k) => o?.[k], early);
-      return node && Object.prototype.hasOwnProperty.call(node, prop) ? { v: node[prop] } : undefined;
+      return node && hasOwn(node, prop) ? { v: node[prop] } : undefined;
     };
 
-    // The tokens the answer needs, each with the properties it has under `input`, nested as a document.
-    const struct: Record<string, any> = {};
+    // The tokens the answer needs, each with the properties it has under `input`, nested as a document. Its groups
+    // have no prototype, so a group called `constructor` is made, never found.
+    const struct: Record<string, any> = Object.create(null);
     const todo: Array<[string, string, number]> = [[path, ...(Object.values(ix.locate(path)) as [string, number])]];
     const seen = new Set<string>();
     while (todo.length) {
@@ -653,6 +708,12 @@ export class Resolver {
       if (!value) {
         if (key === path) throw new PathNotFoundError(`"${path}" has no value under ${JSON.stringify(input)}: no entry defines it there.`);
         continue;
+      }
+      // Refused as the builds refuse it, but only where both are tokens under `input`.
+      for (const [outer, inner] of ix.nested) {
+        if ((token === outer || token === inner) && [outer, inner].every((p) => ix.evalProp(p, 0, '$value', ctx, earlyRead))) {
+          throw new InvalidTokenError(`Cannot add '${inner}': '${outer}' is already a token, so it cannot also be a group.`);
+        }
       }
       const node: Record<string, any> = { $value: value.v };
       for (const prop of LEAF_PROPERTIES.slice(1)) {
@@ -666,7 +727,7 @@ export class Resolver {
           at[seg] = node;
           return;
         }
-        at = at[seg] ??= {};
+        at = at[seg] ??= Object.create(null);
         for (const prop of ['$type', '$description'] as const) {
           const g = ix.evalProp(segs.slice(0, i + 1).join('.'), 0, prop, ctx, earlyRead);
           if (g) at[prop] = g.v;
@@ -704,15 +765,11 @@ export class Resolver {
     // Collect all effective modifiers: top-level + inline in resolutionOrder
     const allModifiers = this.collectEffectiveModifiers();
 
-    if (allModifiers.size === 0) {
-      return {};
-    }
-
     // Build a lower-case key → original-key index for all modifiers
     const modifierIndex = new Map<string, string>(Array.from(allModifiers.keys()).map((k) => [k.toLowerCase(), k]));
 
     // Validate input keys and values
-    const normalised: Record<string, string> = {};
+    const normalised: Record<string, string> = Object.create(null); // read by a modifier's name, which may be `constructor`
     for (const [rawKey, rawValue] of Object.entries(input)) {
       // Values MUST be strings
       if (typeof rawValue !== 'string') {
@@ -767,7 +824,7 @@ export class Resolver {
       if (isReferenceObject(item)) {
         const { $ref, ...overrides } = item;
         const named = /^#\/modifiers\/([^/]+)$/.exec($ref);
-        const name = named && unescapePointerSegment(named[1]);
+        const name = named && pointerKey(named[1], this.doc.modifiers);
         if (name && modifiers.has(name) && Object.keys(overrides).length > 0) {
           modifiers.set(name, shallowMerge(modifiers.get(name)!, overrides));
         }
@@ -855,13 +912,13 @@ export class Resolver {
       target = shallowMerge(target as Record<string, any>, overrides);
     }
 
-    // Determine whether the target is a set or modifier by path
-    if (pointer.startsWith('#/sets/')) {
-      return this.flattenSet(target as ResolverSet & { name?: string }, [pointer]);
+    // Determine whether the target is a set or modifier by path; a pointer that goes on past the name is neither
+    if (/^#\/sets\/[^/]*$/.test(pointer)) {
+      return this.flattenSet(target as ResolverSet & { name?: string }, 'sources' in overrides ? [] : [pointer]);
     }
 
-    if (pointer.startsWith('#/modifiers/')) {
-      const modName = pointer.slice('#/modifiers/'.length).split('/')[0];
+    if (/^#\/modifiers\/[^/]*$/.test(pointer)) {
+      const modName = pointerKey(pointer.slice('#/modifiers/'.length), this.doc.modifiers);
       this.assertNoModifierInModifier(pointer, target as ResolverModifier);
       return this.flattenModifier(target as ResolverModifier, normalizedInput, modName);
     }
@@ -878,7 +935,8 @@ export class Resolver {
    * token structure.
    *
    * @param via - The pointers of the sets being flattened, outermost first, so a set that refers back to one of
-   *   them is a cycle (Resolver §4.2: reference objects MUST NOT be circular)
+   *   them is a cycle (Resolver §4.2: reference objects MUST NOT be circular). A set whose `sources` are replaced
+   *   beside the `$ref` is not one of them: its own are not being read, so what replaces them may name it
    */
   private flattenSet(set: ResolverSet & { name?: string }, via: string[] = []): Record<string, any> {
     let result: Record<string, any> = {};
@@ -947,7 +1005,7 @@ export class Resolver {
 
     // Modifiers MUST NOT reference other modifiers from within a context
     if (pointer.startsWith('#/modifiers/')) {
-      const refModName = pointer.slice('#/modifiers/'.length).split('/')[0];
+      const refModName = pointerKey(pointer.slice('#/modifiers/'.length).split('/')[0], this.doc.modifiers);
       throw new InvalidReferenceError(
         `${sourceKind === 'modifier' ? `Modifier "${modifierName}"` : 'A set'} ` +
           `references modifier "${refModName}" via $ref "${pointer}". ` +
@@ -956,7 +1014,7 @@ export class Resolver {
     }
 
     // Must point to a set
-    if (!pointer.startsWith('#/sets/')) {
+    if (!/^#\/sets\/[^/]*$/.test(pointer)) {
       throw new InvalidReferenceError(`$ref "${pointer}" in a token source must point to a named set (#/sets/<name>).`);
     }
 
@@ -981,7 +1039,7 @@ export class Resolver {
     }
 
     // Recursively flatten the referenced set
-    return this.flattenSet(target as ResolverSet, [...via, pointer]);
+    return this.flattenSet(target as ResolverSet, 'sources' in overrides ? via : [...via, pointer]);
   }
 
   // -------------------------------------------------------------------------
@@ -1005,6 +1063,13 @@ export class Resolver {
       const currentPath = [...pathParts, key];
 
       if (this.isDtcgToken(value)) {
+        // DTCG forbids a token that is also a group (§5.2). A key beside the $value that holds no token is let be.
+        const child = Object.keys(value).find((name) => !name.startsWith('$') && this.holdsToken(value[name]));
+        if (child !== undefined) {
+          const at = currentPath.join('.');
+          throw new InvalidTokenError(`Cannot add '${at}.${child}': '${at}' is already a token, so it cannot also be a group.`);
+        }
+
         // Leaf token — create a DesignToken and store it
         const token = new DesignToken(value.$value, value.$type ?? '', value.$description ?? '', value.$extensions ?? null);
         collection.setToken(currentPath.join('.'), token, mode);
@@ -1029,6 +1094,12 @@ export class Resolver {
     return typeof value === 'object' && value !== null && !Array.isArray(value) && '$value' in value;
   }
 
+  /** Whether a node is a token, or a group with one at some depth. */
+  private holdsToken(node: unknown): boolean {
+    if (typeof node !== 'object' || node === null || Array.isArray(node)) return false;
+    return this.isDtcgToken(node) || Object.entries(node).some(([key, child]) => !key.startsWith('$') && this.holdsToken(child));
+  }
+
   // -------------------------------------------------------------------------
   // Stage 1 (construction) — Document validation
   // -------------------------------------------------------------------------
@@ -1047,6 +1118,12 @@ export class Resolver {
       throw new ResolverValidationError('Resolver document must declare a "resolutionOrder" array.');
     }
 
+    validateSources('The "resolutionOrder"', this.doc.resolutionOrder);
+
+    // A set MUST contain sources and a modifier MUST declare contexts, whatever a $ref to it overrides
+    for (const [name, set] of Object.entries(this.doc.sets ?? {})) validateSources(`The "sources" of set "${name}"`, set?.sources);
+    for (const [name, modifier] of Object.entries(this.doc.modifiers ?? {})) validateContexts(`modifier "${name}"`, modifier?.contexts);
+
     // Validate modifiers, with the overrides beside the $ref that names each
     const effective = this.collectEffectiveModifiers();
     for (const name of Object.keys(this.doc.modifiers ?? {})) {
@@ -1058,6 +1135,7 @@ export class Resolver {
   }
 
   private validateModifier(name: string, modifier: ResolverModifier): void {
+    validateContexts(`modifier "${name}"`, modifier.contexts);
     const contextCount = Object.keys(modifier.contexts).length;
 
     if (contextCount === 0) {
@@ -1071,7 +1149,7 @@ export class Resolver {
       );
     }
 
-    if (modifier.default !== undefined && !(modifier.default in modifier.contexts)) {
+    if (modifier.default !== undefined && !hasOwn(modifier.contexts, modifier.default)) {
       throw new ResolverValidationError(
         `Modifier "${name}" declares default "${modifier.default}" which is not ` +
           `a valid context. Valid contexts: ${Object.keys(modifier.contexts).join(', ')}.`,
@@ -1088,7 +1166,7 @@ export class Resolver {
         // Other pointers are refused when resolved.
         const m = /^#\/(sets|modifiers)\/([^/]+)/.exec(item.$ref);
         if (!m) continue;
-        const name = m[2].replace(/~1/g, '/').replace(/~0/g, '~');
+        const name = pointerKey(m[2], this.doc[m[1] as 'sets' | 'modifiers']);
         if (seenNames.has(name)) {
           throw new ResolverValidationError(`Duplicate name "${name}" in resolutionOrder.`);
         }
@@ -1114,9 +1192,10 @@ export class Resolver {
       }
       seenNames.add(typed.name);
 
-      // If inline modifier, validate it too
       if (typed.type === 'modifier') {
         this.validateModifier(typed.name, typed as InlineModifier);
+      } else {
+        validateSources(`The "sources" of set "${typed.name}"`, (typed as InlineSet).sources);
       }
     }
   }
@@ -1130,6 +1209,9 @@ export class Resolver {
       throw new InvalidReferenceError(
         `External $ref "${pointer}" is not supported. Only same-document JSON Pointers starting with "#" are supported.`,
       );
+    }
+    if (pointer !== '#' && !pointer.startsWith('#/')) {
+      throw new InvalidReferenceError(`$ref "${pointer}" is not a JSON Pointer: a pointer starts with "#/".`);
     }
   }
 

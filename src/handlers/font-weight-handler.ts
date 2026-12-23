@@ -23,6 +23,8 @@ const KEYWORDS: Readonly<Record<string, number>> = {
   'extra-black': 950,
   'ultra-black': 950,
 };
+// A token's text is looked up here, so what every object has (`constructor`) must not be found.
+Object.setPrototypeOf(KEYWORDS, null);
 
 /**
  * A handler for `fontWeight` tokens, also the gate of a typography's `fontWeight` member.

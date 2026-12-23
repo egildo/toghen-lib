@@ -20,7 +20,7 @@ ds.resolveValue('ds.surface.accent', 'theme=dark').hex; // '#5c9bff'
 
 Tokens are immutable, references resolve recursively with circular detection, and an unresolvable reference is an error rather than text passed through. The only runtime dependency is [`culori`](https://culorijs.org/).
 
-The [model](https://codeberg.org/Toghen/lib/src/branch/main/model.md) explains how tokens, modifiers and components fit together. The [guide](https://codeberg.org/Toghen/lib/src/branch/main/guide.md) shows how to do each task, and the [reference](https://codeberg.org/Toghen/lib/src/branch/main/reference.md) lists the API.
+The [model](https://codeberg.org/Toghen/lib/src/branch/main/model.md) explains how tokens, modifiers and components fit together. The [guide](https://codeberg.org/Toghen/lib/src/branch/main/guide.md) shows how to do each task, and the [reference](https://codeberg.org/Toghen/lib/src/branch/main/reference.md) lists the API. To change the library, start with the [specs](https://codeberg.org/Toghen/lib/src/branch/main/specs.md), and with the rules in the [constitution](https://codeberg.org/Toghen/lib/src/branch/main/.specify/memory/constitution.md).
 
 ## License
 

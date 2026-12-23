@@ -561,6 +561,34 @@ describe('alias resolution — partial-string interpolation', () => {
     assert.strictEqual(resolve(collection, 'text'), '#ff0000 color(display-p3 0 1 0) color(srgb 0.25 0.5 0.75)');
   });
 
+  it('refuses a colour that cannot be written, naming the token that holds the string', () => {
+    const collection = build('ds', {
+      // Untyped, so nothing checked them when they were stored.
+      ink: new DesignToken({ colorSpace: 'display-p3-linear', components: [0, 0, 0] }, ''),
+      paper: new DesignToken({ colorSpace: 'srgb', components: [1, 1] }, ''),
+      line: new DesignToken('1px solid {ink}', 'string'),
+      edge: new DesignToken('1px solid {paper}', 'string'),
+      broken: new DesignToken('{nope}', 'color'),
+    });
+    assert.throws(() => resolve(collection, 'line'), {
+      name: 'InvalidInterpolationError',
+      reference: '{ink}',
+      tokenPath: 'ds.line',
+      message:
+        'Reference {ink} inside the string value of token "ds.line" at $value (mode "default") resolved to a colour ' +
+        "that cannot be written: Color space 'display-p3-linear' is not supported.",
+    });
+    assert.throws(() => resolve(collection, 'edge'), {
+      name: 'InvalidInterpolationError',
+      tokenPath: 'ds.edge',
+      message: /a colour that cannot be written: components must have 3 items/,
+    });
+    // One such token does not hide the others from check().
+    assert.deepStrictEqual(collection.check().unresolvable, [
+      { path: 'broken', mode: 'default', reference: '{nope}', reason: 'not-found' },
+    ]);
+  });
+
   it('interpolates transparent as #00000000, not #0000000000', () => {
     const collection = build('theme', {
       'color.clear': new DesignToken('transparent', 'color'),
@@ -620,6 +648,22 @@ describe('type resolution through a reference (§5.2.2)', () => {
     collection.setToken('alias', new DesignToken('{space.md}', ''));
 
     assert.strictEqual(resolveTypeThroughAlias('{space.md}', collection, 'default', 'alias'), 'dimension');
+  });
+
+  it('takes the group type of a reference on the way when the token at its end has none', () => {
+    const collection = new Collection('theme');
+    collection.setToken('prim.md', new DesignToken(PX16, ''));
+    collection.setGroupAttribute('space', '$type', 'dimension');
+    collection.setToken('space.md', new DesignToken('{prim.md}', ''));
+    collection.setToken('button.pad', new DesignToken('{space.md}', ''));
+
+    // Each token takes the resolved type of the one it references, so the two agree.
+    assert.strictEqual(resolveTypeThroughAlias('{prim.md}', collection, 'default', 'space.md'), null);
+    assert.strictEqual(resolveTypeThroughAlias('{space.md}', collection, 'default', 'button.pad'), 'dimension');
+    const system = new DesignSystem();
+    system.addCollection(collection);
+    assert.strictEqual(system.resolveToken('theme.space.md')?.$type, 'dimension');
+    assert.strictEqual(system.resolveToken('theme.button.pad')?.$type, 'dimension');
   });
 
   it('derives no type from a partially interpolated string', () => {

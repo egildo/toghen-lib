@@ -97,26 +97,29 @@ export interface Check {
 }
 
 /**
- * A leaf that holds a different token per mode.
- *
- * Per-mode values used to be encoded as an array `$value`, which made them
- * indistinguishable from a value that is *genuinely* an array — a `fontFamily`
- * stack, a list of shadows, gradient stops. In a two-mode collection a
- * two-family font stack was silently split across the modes, and a
- * three-family one was rejected outright. Holding the per-mode map beside the
- * token instead of inside its `$value` removes the ambiguity entirely: a
- * `$value` is now always the token's own value.
- *
- * A leaf that is a plain `DesignToken` means "the same value in every mode".
- *
- * @internal
- */
-/**
  * A group attribute that differs between modes, as a token can. A plain value
  * in the same place is the attribute in every mode.
  */
 class ModeAttribute {
   constructor(readonly values: Map<string, unknown>) {}
+}
+
+/**
+ * The segments of a path to write at.
+ *
+ * @throws {InvalidTokenError} When a segment is empty, starts with `$`, or holds a brace
+ */
+function segmentsOf(path: string): string[] {
+  const segments = path.split('.');
+  for (const segment of segments) {
+    if (segment === '') {
+      throw new InvalidTokenError(`Invalid token path '${path}': a segment is empty.`);
+    }
+    if (segment.startsWith('$') || segment.includes('{') || segment.includes('}')) {
+      throw new InvalidTokenError(`Invalid token name: ${segment}`);
+    }
+  }
+  return segments;
 }
 
 /** A plain token holds its value in every mode; a per-mode leaf only in the modes it was given. */
@@ -134,6 +137,21 @@ function holdsValue(node: unknown, mode: string | undefined): boolean {
   );
 }
 
+/**
+ * A leaf that holds a different token per mode.
+ *
+ * Per-mode values used to be encoded as an array `$value`, which made them
+ * indistinguishable from a value that is *genuinely* an array — a `fontFamily`
+ * stack, a list of shadows, gradient stops. In a two-mode collection a
+ * two-family font stack was silently split across the modes, and a
+ * three-family one was rejected outright. Holding the per-mode map beside the
+ * token instead of inside its `$value` removes the ambiguity entirely: a
+ * `$value` is now always the token's own value.
+ *
+ * A leaf that is a plain `DesignToken` means "the same value in every mode".
+ *
+ * @internal
+ */
 class ModeValues {
   private readonly byMode = new Map<string, DesignToken>();
 
@@ -280,16 +298,6 @@ export class Collection {
   }
 
   /**
-   * Throws unless `mode` is one this collection declares.
-   *
-   * Guessing here is what made `getToken(path, 'drak')` quietly return the
-   * first mode's value — a typo, or asking a single-mode collection for a
-   * theme it does not have, would silently produce the wrong value rather than
-   * saying so.
-   *
-   * @private
-   */
-  /**
    * Records the contexts each mode stands for, so a mode can also be named by
    * `modifier=context` pairs. Called by `Resolver` when it builds a collection.
    *
@@ -336,12 +344,19 @@ export class Collection {
     const lower = (s: string) => s.toLowerCase();
     const known = new Map(modifiers.map((m) => [lower(m.name), { name: m.name, contexts: new Map(m.contexts.map((c) => [lower(c), c])) }]));
 
-    const wanted: Record<string, string> = {};
+    const wanted: Record<string, string> = Object.create(null); // written by a modifier's name, which may be `__proto__`
     for (const m of modifiers) if (m.default !== undefined) wanted[m.name] = m.default;
-    for (const pair of name.trim().split(/\s+/)) {
-      const [modifier, context, extra] = pair.split('=');
-      if (extra !== undefined || !modifier || !context) {
-        throw new InvalidModeError(`Mode '${name}': '${pair}' is not modifier=context.`);
+    // A name may hold a space or an '=', so a pair begins only at a declared modifier's name, the longest there, and
+    // its context ends where the next pair begins.
+    const names = modifiers.map((m) => m.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length);
+    const [before, ...cut] = name.trim().split(new RegExp(`(?:^|\\s+)(${names.join('|')})=`, 'i'));
+    // What stands before the first of those names is refused below, whatever it is.
+    const pairs = before ? [before.split(/=([\s\S]*)/).slice(0, 2)] : [];
+    for (let i = 0; i < cut.length; i += 2) pairs.push(cut.slice(i, i + 2));
+    for (const pair of pairs) {
+      const [modifier, context] = pair;
+      if (!modifier || !context) {
+        throw new InvalidModeError(`Mode '${name}': '${pair.join('=')}' is not modifier=context.`);
       }
       const found = known.get(lower(modifier));
       if (!found) {
@@ -368,6 +383,16 @@ export class Collection {
     );
   }
 
+  /**
+   * Throws unless `mode` is one this collection declares.
+   *
+   * Guessing here is what made `getToken(path, 'drak')` quietly return the
+   * first mode's value — a typo, or asking a single-mode collection for a
+   * theme it does not have, would silently produce the wrong value rather than
+   * saying so.
+   *
+   * @private
+   */
   private assertMode(mode: string): void {
     if (!this.modes.includes(mode)) {
       throw new InvalidModeError(`Mode '${mode}' not found in collection '${this.name}'. ` + `Declared modes: ${this.modes.join(', ')}.`);
@@ -424,15 +449,7 @@ export class Collection {
    * ```
    */
   public setToken(path: string, token: DesignToken, mode?: string): void {
-    const pathParts = path.split('.');
-    for (const part of pathParts) {
-      if (part === '') {
-        throw new InvalidTokenError(`Invalid token path '${path}': a segment is empty.`);
-      }
-      if (part.startsWith('$') || part.includes('{') || part.includes('}') || part.includes('.')) {
-        throw new InvalidTokenError(`Invalid token name: ${part}`);
-      }
-    }
+    const pathParts = segmentsOf(path);
 
     // Per-mode values used to be packed into an array $value, with DesignToken
     // elements as the explicit form. That encoding is gone; catching it here
@@ -574,7 +591,8 @@ export class Collection {
    * Walks the hierarchy to the node stored at `path`, without interpreting it.
    *
    * Returns the raw stored value — a `DesignToken` leaf, a group object, or
-   * `undefined` when any segment along the way is missing. Shared by
+   * `undefined` when any segment along the way is missing, or is a token or an
+   * attribute (`$value`, `$extensions`), which hold no node. Shared by
    * `getToken()` and `getNodeKind()` so both agree on what exists.
    *
    * @param path - Dot-separated path to walk
@@ -583,18 +601,15 @@ export class Collection {
    * @private
    */
   private navigate(path: string): TokenGroup | DesignToken | ModeValues | undefined {
-    const pathParts = path.split('.');
-    const nodeName = pathParts.pop()!;
-
-    let current: TokenGroup = this.tokens;
-    for (const part of pathParts) {
-      if (!current || typeof current[part] !== 'object') {
+    let current: TokenGroup | DesignToken | ModeValues | undefined = this.tokens;
+    for (const part of path.split('.')) {
+      if (!current || part.startsWith('$') || current instanceof DesignToken || current instanceof ModeValues) {
         return undefined;
       }
-      current = current[part] as TokenGroup;
+      current = current[part];
     }
 
-    return current?.[nodeName];
+    return current;
   }
 
   /**
@@ -642,7 +657,8 @@ export class Collection {
    * @param value - The value to set for the attribute
    * @param mode - The one mode to set it in; omitted, every mode
    *
-   * @throws {InvalidTokenError} When attribute name doesn't start with '$'
+   * @throws {InvalidTokenError} When attribute name doesn't start with '$', the path is one `setToken()`
+   *   refuses (the empty one is the root), or it is a token or passes through one
    * @throws {InvalidModeError} When `mode` is not one of the collection's
    *
    * @example
@@ -671,7 +687,10 @@ export class Collection {
       throw new InvalidTokenError(`Invalid group attribute '${attribute}'. Attributes must start with '$'.`);
     }
 
-    const pathParts = path === '' ? [] : path.split('.'); // the empty path is the root of the collection
+    const pathParts = path === '' ? [] : segmentsOf(path); // the empty path is the root of the collection
+    if (mode !== undefined) {
+      mode = this.modeNamed(mode);
+    }
 
     let current: TokenGroup = this.tokens;
     for (const [i, part] of pathParts.entries()) {
@@ -690,7 +709,6 @@ export class Collection {
       current[attribute] = value;
       return;
     }
-    mode = this.modeNamed(mode);
     const existing = current[attribute];
     const values =
       existing instanceof ModeAttribute ? existing.values : new Map(existing === undefined ? [] : this.modes.map((m) => [m, existing]));

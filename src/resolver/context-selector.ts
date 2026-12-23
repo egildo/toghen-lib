@@ -39,7 +39,7 @@ export function getContextSelector(
   const css = modifier.$extensions?.['com.toghen']?.css;
   if (!css) return undefined;
 
-  const spelling = css.contexts?.[context] ?? css;
+  const spelling = Object.entries<any>(css.contexts ?? {}).find(([name]) => name === context)?.[1] ?? css;
   const where = `The CSS selector of context '${context}'${modifier.name ? ` of modifier '${modifier.name}'` : ''}`;
   const fill = (key: 'selector' | 'atRule'): string | undefined => {
     const pattern = spelling[key];

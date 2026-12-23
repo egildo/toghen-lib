@@ -118,6 +118,7 @@ describe('a modifier says how its contexts appear in CSS', async () => {
 
   it('says nothing for a modifier with no spelling, and refuses a malformed one', () => {
     assert.equal(getContextSelector({}, 'dark'), undefined);
+    assert.deepEqual(getContextSelector(theme, 'constructor'), { selector: "[data-theme='constructor']" });
     assert.throws(
       () => getContextSelector({ name: 'm', $extensions: { 'com.toghen': { css: { atRule: 'media x' } } } }, 'a'),
       /atRule must start with '@'/,
@@ -211,6 +212,65 @@ describe('a mode named by its contexts matches regardless of case', () => {
       () => collection.modeNamed('Density=tight'),
       (e: Error) => e instanceof InvalidModeError && /modifier 'density' has no context 'tight'/.test(e.message),
     );
+  });
+});
+
+describe('a mode named by contexts whose names hold a space or an equals sign', () => {
+  const gap = (value: number) => [{ gap: { $value: px(value) } }];
+  const collection = new Resolver({
+    version: '2025-11-01',
+    name: 'ds',
+    sets: { base: { sources: [{ gap: { $type: 'dimension', $value: px(1) } }] } },
+    modifiers: {
+      contrast: { default: 'normal', contexts: { normal: [], 'high contrast': gap(2) } },
+      theme: { default: 'light', contexts: { light: [], dark: gap(3), 'x y=z': gap(4) } },
+      'my size (px)': { default: 'a', contexts: { a: [], b: gap(5) } },
+    },
+    resolutionOrder: [
+      { $ref: '#/sets/base' },
+      { $ref: '#/modifiers/contrast' },
+      { $ref: '#/modifiers/theme' },
+      { $ref: '#/modifiers/my size (px)' },
+    ],
+  })
+    .resolveAllToDesignSystem()
+    .getCollection('ds')!;
+
+  it('finds the mode', () => {
+    assert.equal(collection.modeNamed('contrast=high contrast'), 'high contrast/light/a');
+    assert.equal(collection.modeNamed('contrast=high contrast theme=dark'), 'high contrast/dark/a');
+    assert.equal(collection.modeNamed('Theme=Dark  Contrast=High Contrast'), 'high contrast/dark/a');
+    assert.equal(collection.modeNamed('theme=light my size (px)=b'), 'normal/light/b');
+    assert.equal(collection.modeNamed('theme=x y=z contrast=high contrast'), 'high contrast/x y=z/a');
+  });
+
+  it('still refuses a context the modifier does not have', () => {
+    assert.throws(
+      () => collection.modeNamed('contrast=high'),
+      /modifier 'contrast' has no context 'high'\. Contexts: normal, high contrast\./,
+    );
+    assert.throws(() => collection.modeNamed('theme=dark size=b'), /modifier 'theme' has no context 'dark size=b'/);
+  });
+
+  it('drops nothing after a line break', () => {
+    assert.equal(collection.modeNamed('theme=dark\n  contrast=high contrast'), 'high contrast/dark/a');
+    assert.throws(() => collection.modeNamed('theme=dark\nsize=b'), /modifier 'theme' has no context 'dark\nsize=b'/);
+    assert.throws(() => collection.modeNamed('size=b\ntheme=dark'), /has no modifier 'size'/);
+  });
+
+  it('takes the longest modifier name there, which may end with the name of another or hold an equals sign', () => {
+    const contexts = { a: [], b: [] };
+    const sizes = new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      modifiers: { size: { default: 'a', contexts }, 'my size': { default: 'a', contexts }, 'size=x': { default: 'a', contexts } },
+      resolutionOrder: [{ $ref: '#/modifiers/size' }, { $ref: '#/modifiers/my size' }, { $ref: '#/modifiers/size=x' }],
+    })
+      .resolveAllToDesignSystem()
+      .getCollection('ds')!;
+    assert.equal(sizes.modeNamed('my size=b'), 'a/b/a');
+    assert.equal(sizes.modeNamed('size=x=b my size=b size=b'), 'b/b/b');
+    assert.throws(() => sizes.modeNamed('your size=b'), /'your' is not modifier=context/);
   });
 });
 

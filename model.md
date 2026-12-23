@@ -108,7 +108,7 @@ The example is the document `ds`, in [the example's folder](./example/). It has 
 | `field` | A rest, a `disabled` part and a child `focus`. |
 | Overlay | [ds.warm.resolver.json](./example/ds.warm.resolver.json) borrows the base's set and its two modifiers by reference, and adds a set of its own after the base: a warm `surface.accent`. The `dark` context still comes after it. |
 
-The same warm theme can be had from the base itself, with the map [warm.overrides.json](./example/warm.overrides.json), which reads `roles.warm.tokens.json` in place of `roles.tokens.json`. An overlay cannot add a source inside a borrowed modifier's context, so [ds-striped.resolver.json](./example/ds-striped.resolver.json), which adds sources inside the theme's and the density's contexts, stays a document of its own. See [Theme a system with a map](./guide.md#theme-a-system-with-a-map) and [Build on a base: an overlay](./guide.md#build-on-a-base-an-overlay).
+The same warm theme can be had from the base itself, with the map [warm.overrides.json](./example/warm.overrides.json), which reads `roles.warm.tokens.json` in place of `roles.tokens.json`. An overlay cannot add a source inside one context of a borrowed modifier, only replace its contexts whole, so [ds-striped.resolver.json](./example/ds-striped.resolver.json), which adds sources inside the theme's and the density's contexts, is a document of its own. See [Theme a system with a map](./guide.md#theme-a-system-with-a-map) and [Build on a base: an overlay](./guide.md#build-on-a-base-an-overlay).
 
 The button's path from tokens to CSS to Figma, one step each:
 
@@ -120,7 +120,7 @@ The button's path from tokens to CSS to Figma, one step each:
            "$type": "color",
            "$value": "{surface.accent}"
          },
-```
+   ```
 
 2. **Custom properties.** The hover token, redefined by the dark context. These lines sit inside `[data-theme='dark']` in the theme layer of [tutorial.out.css](https://codeberg.org/Toghen/postcss/src/branch/main/test/example-output/tutorial.out.css):
 
@@ -128,7 +128,7 @@ The button's path from tokens to CSS to Figma, one step each:
                --button-primary-background-color: #5c9bff;
                --button-hover-background-color: #26364d;
                --button-pressed-background-color: #26364d;
-```
+   ```
 
 3. **The rule.** The button's rule, with its parts, from [tutorial.out.css](https://codeberg.org/Toghen/postcss/src/branch/main/test/example-output/tutorial.out.css):
 
@@ -150,7 +150,7 @@ The button's path from tokens to CSS to Figma, one step each:
            --_button-color: var(--button-primary-color, #ffffff)
        }
        &:where(:hover) {
-```
+   ```
 
 4. **Figma variables.** The `state` collection, which folds the state axis into its modes, from [variable-plan.out.txt](https://codeberg.org/Toghen/figma/src/branch/main/test/example-output/variable-plan.out.txt):
 

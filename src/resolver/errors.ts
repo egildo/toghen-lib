@@ -13,6 +13,8 @@
  * - `version` field is missing or not `"2025-11-01"`
  * - An inline `resolutionOrder` item is missing its `name` or `type` field
  * - Duplicate `name` values within `resolutionOrder`
+ * - A set has no `sources` array, or a modifier no `contexts` object of such
+ *   arrays, or a source is not an object (`load` throws it for these too)
  * - A modifier's `default` value does not match any of its context keys
  * - A modifier declares zero contexts
  * - A modifier's CSS spelling (`getContextSelector`) is not a string, or its

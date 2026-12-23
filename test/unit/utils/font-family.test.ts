@@ -26,6 +26,17 @@ test('fontFamilyNames', async (t) => {
     assert.throws(() => fontFamilyNames('Inter,'), /"Inter,"/);
     assert.throws(() => fontFamilyNames(', serif'), /", serif"/);
   });
+
+  await t.test('an apostrophe inside a name opens no quote', () => {
+    assert.deepEqual(fontFamilyNames("D'Nealian"), ["D'Nealian"]);
+    assert.deepEqual(fontFamilyNames("O'Reilly Sans, serif"), ["O'Reilly Sans", 'serif']);
+    assert.deepEqual(fontFamilyNames("Rock 'n' Roll, serif"), ["Rock 'n' Roll", 'serif']);
+  });
+
+  await t.test('a quote that is not closed is an error naming the value', () => {
+    assert.throws(() => fontFamilyNames('Inter, "Helvetica'), /fontFamily "Inter, "Helvetica" has a quote that is not closed\./);
+    assert.throws(() => fontFamilyNames("'Inter"), /has a quote that is not closed/);
+  });
 });
 
 test('normalizeTokenValue on a fontFamily', async (t) => {
@@ -42,5 +53,14 @@ test('normalizeTokenValue on a fontFamily', async (t) => {
 
   await t.test('an empty part throws with the token path', () => {
     assert.throws(() => normalizeTokenValue('fontFamily', 'Inter,', 'type.family'), /type\.family.*"Inter,"/);
+  });
+
+  await t.test('an apostrophe inside a name leaves the list a list', () => {
+    assert.deepEqual(normalizeTokenValue('fontFamily', "O'Reilly Sans, serif", 'type.family'), ["O'Reilly Sans", 'serif']);
+    assert.equal(normalizeTokenValue('fontFamily', "D'Nealian", 'type.family'), "D'Nealian");
+  });
+
+  await t.test('a quote that is not closed throws with the token path', () => {
+    assert.throws(() => normalizeTokenValue('fontFamily', 'Inter, "Helvetica', 'type.family'), /type\.family.*quote that is not closed/);
   });
 });

@@ -225,6 +225,31 @@ describe('Collection: the nits', () => {
     assert.deepStrictEqual(collection.getAllPaths(), []);
   });
 
+  it('refuses a group attribute on a path no token could have, and keeps nothing of it', () => {
+    const collection = new Collection('test', ['light', 'dark']);
+    assert.throws(() => collection.setGroupAttribute('a..b', '$type', 'dimension'), {
+      name: 'InvalidTokenError',
+      message: "Invalid token path 'a..b': a segment is empty.",
+    });
+    assert.throws(() => collection.setGroupAttribute('a.$x', '$type', 'dimension'), /Invalid token name: \$x/);
+    assert.throws(() => collection.setGroupAttribute('a.{b}', '$type', 'dimension'), /Invalid token name: \{b\}/);
+    assert.throws(() => collection.setGroupAttribute('a.b', '$type', 'dimension', 'drak'), InvalidModeError);
+    assert.strictEqual(collection.getNodeKind('a'), 'missing');
+
+    collection.setGroupAttribute('', '$description', 'The root is a group.');
+    assert.strictEqual(collection.getGroupAttribute('', '$description'), 'The root is a group.');
+  });
+
+  it('finds nothing inside a token or a group attribute', () => {
+    const collection = new Collection('test', ['light', 'dark']);
+    collection.setToken('gap', new DesignToken(GAP, 'dimension'));
+    collection.setToken('pad', new DesignToken(GAP, 'dimension'), 'dark');
+    collection.setGroupAttribute('space', '$extensions', { 'com.example': { note: 'kept' } });
+    for (const path of ['gap.$value', 'gap.$value.unit', 'gap.deepClone', 'pad.byMode', 'space.$extensions', 'space.$extensions.com']) {
+      assert.strictEqual(collection.getNodeKind(path), 'missing', path);
+    }
+  });
+
   it('checks the mode a group attribute is read in, as every other read does', () => {
     const collection = new Collection('test', ['light', 'dark']);
     collection.setGroupAttribute('space', '$type', 'dimension');

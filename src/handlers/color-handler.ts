@@ -60,7 +60,7 @@ export const colorHandler: TokenTypeHandler = {
       throw new Error(`Token "${path}": $value must be a structured colour or a colour string.`);
     }
 
-    const { colorSpace, components, alpha } = value as ColorValue;
+    const { colorSpace, components, alpha, hex } = value as ColorValue;
 
     if (!colorSpace || !colorSpaces[colorSpace]) {
       throw new Error(`Token "${path}": colorSpace '${String(colorSpace)}' is invalid or not supported.`);
@@ -88,6 +88,11 @@ export const colorHandler: TokenTypeHandler = {
 
     if (alpha !== undefined && (typeof alpha !== 'number' || alpha < 0 || alpha > 1)) {
       throw new Error(`Token "${path}": alpha value must be a number between 0 and 1.`);
+    }
+
+    // Eight digits are lib's own `#00000000`, the hex `transparent` is stored with.
+    if (hex !== undefined && (typeof hex !== 'string' || !/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex))) {
+      throw new Error(`Token "${path}": hex must be '#' and six hex digits, got ${JSON.stringify(hex)}.`);
     }
 
     return value as ColorValue;

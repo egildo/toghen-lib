@@ -67,9 +67,7 @@ export class DesignSystem {
     // references. Two resolver documents with no `name` both default to
     // 'resolved', which makes this easy to hit by accident.
     if (this.collections.has(collection.name)) {
-      throw new Error(
-        `Collection '${collection.name}' is already registered. Remove it first, or give the new collection a different name.`,
-      );
+      throw new Error(`Collection '${collection.name}' is already registered. Give the new collection a different name.`);
     }
     this.collections.set(collection.name, collection);
   }
@@ -162,7 +160,7 @@ export class DesignSystem {
    * @throws {UnresolvableReferenceError} When a reference names no token, names a
    *   group, or is malformed
    * @throws {CircularReferenceError} When references form a cycle
-   * @throws {InvalidInterpolationError} When a non-scalar is interpolated into a string
+   * @throws {InvalidInterpolationError} When a non-scalar, or a colour that cannot be written, is interpolated into a string
    * @throws {InvalidTokenError} When a value written with a reference resolves into one its type
    *   cannot compute (a `dimension` that resolves to `'8px 12px'`, a colour mixing `currentColor`),
    *   naming the token, the mode, the member and the reason
@@ -278,23 +276,6 @@ export class DesignSystem {
   }
 
   /**
-   * Splits a lookup path into its collection and token parts, and resolves the
-   * mode sentinel to a concrete mode.
-   *
-   * A lookup path is `collectionName.tokenPath` — this is the *lookup*
-   * namespace, distinct from the document-relative paths written inside a
-   * token's `$value`. See `resolveValue()` for why the two differ.
-   *
-   * @param path - Full lookup path
-   * @param mode - Requested mode, or `'default'` for the collection's own default
-   * @returns The collection, the path within it, and a concrete mode
-   *
-   * @throws {PathNotFoundError} When the path has no collection segment
-   * @throws {CollectionNotFoundError} When the named collection isn't registered
-   *
-   * @private
-   */
-  /**
    * The lookup path a path stands for. A path whose first segment names a collection is a lookup path already.
    * Otherwise, in a system of one collection, it is a reference path, and that collection's name goes in front.
    * So a group named like the collection is read as the collection.
@@ -316,6 +297,23 @@ export class DesignSystem {
     throw new CollectionNotFoundError(`Collection '${first}' not found.`);
   }
 
+  /**
+   * Splits a lookup path into its collection and token parts, and resolves the
+   * mode sentinel to a concrete mode.
+   *
+   * A lookup path is `collectionName.tokenPath` — this is the *lookup*
+   * namespace, distinct from the document-relative paths written inside a
+   * token's `$value`. See `resolveValue()` for why the two differ.
+   *
+   * @param path - Full lookup path
+   * @param mode - Requested mode, or `'default'` for the collection's own default
+   * @returns The collection, the path within it, and a concrete mode
+   *
+   * @throws {PathNotFoundError} When the path has no collection segment
+   * @throws {CollectionNotFoundError} When the named collection isn't registered
+   *
+   * @private
+   */
   private locate(path: string, mode: string): { collection: Collection; tokenPath: string; resolveMode: string } {
     const parts = this.lookupPath(path).split('.');
     if (parts.length < 2) {

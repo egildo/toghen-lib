@@ -51,6 +51,8 @@ const NEEDS_ELEMENT: Readonly<Record<string, string>> = {
   cqmin: CONTAINER,
   cqmax: CONTAINER,
 };
+// A token's text is looked up here, so what every object has (`constructor`) must not be found.
+Object.setPrototypeOf(NEEDS_ELEMENT, null);
 
 const FUNCTIONS = ['calc', 'min', 'max', 'clamp', 'round'];
 const STRATEGIES = ['nearest', 'up', 'down', 'to-zero'];

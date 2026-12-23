@@ -13,6 +13,9 @@ test('Color Handler Unit Tests', async (t) => {
     await t.test('should throw for an invalid colorSpace', () => {
       const token = new DesignToken({ colorSpace: 'invalid', components: [0, 0, 1] }, 'color');
       assert.throws(() => colorHandler.validate?.(token, 'test.path'), /colorSpace 'invalid' is invalid or not supported/);
+      // A name every object has is no colour space either.
+      const inherited = new DesignToken({ colorSpace: 'constructor', components: [0, 0, 1] }, 'color');
+      assert.throws(() => colorHandler.validate?.(inherited, 'test.path'), /colorSpace 'constructor' is invalid or not supported/);
     });
 
     await t.test('should throw for incorrect component count', () => {
@@ -66,6 +69,25 @@ test('Color Handler Unit Tests', async (t) => {
       assert.ok(luminance! >= 0 && luminance! <= 1, 'WCAG luminance must be in [0, 1]');
       assert.ok(Math.abs(luminance! - 0.249) < 0.01, `WCAG luminance should be close to 0.249, got ${luminance}`);
     });
+  });
+});
+
+test('The hex of a structured colour', async (t) => {
+  const blue = { colorSpace: 'srgb', components: [0.1, 0.4, 0.9] };
+
+  await t.test('may be left out, or be six hex digits in either case', () => {
+    for (const hex of [undefined, '#1a66e6', '#1A66E6']) {
+      const value = hex === undefined ? blue : { ...blue, hex };
+      assert.deepStrictEqual(colorHandler.normalize!(value, 'ds.t'), value);
+    }
+  });
+
+  await t.test('is refused in any other shape, naming the token', () => {
+    for (const hex of ['#zzz', '#fff', '1a66e6', '#1a66e6f', '', 5, null]) {
+      assert.throws(() => colorHandler.normalize!({ ...blue, hex }, 'ds.t'), {
+        message: `Token "ds.t": hex must be '#' and six hex digits, got ${JSON.stringify(hex)}.`,
+      });
+    }
   });
 });
 

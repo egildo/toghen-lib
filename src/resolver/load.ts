@@ -10,7 +10,7 @@
 
 import { InvalidReferenceError } from './errors.js';
 import { isReferenceObject, type ResolverDocument, type TokenSource } from './types.js';
-import { resolveJsonPointer } from './resolver.js';
+import { pointerKey, resolveJsonPointer, validateContexts, validateSources } from './resolver.js';
 
 export interface LoadOptions {
   /** The text of the file at `location`. Rejects, or throws, when there is none. */
@@ -100,6 +100,8 @@ export interface Collision {
  *   list of token files, by its location once. Also when a list of token files
  *   is empty, or has no folder to take a name from and no `options.name`, and
  *   when a value of the map is not a string.
+ * @throws {ResolverValidationError} When the `sources` of a set, the `contexts`
+ *   of a modifier or an item of `resolutionOrder` has the wrong shape.
  */
 export async function load(given: string | string[], { read, name, overrides }: LoadOptions): Promise<LoadResult> {
   for (const [key, value] of Object.entries(overrides ?? {})) {
@@ -150,20 +152,15 @@ export async function load(given: string | string[], { read, name, overrides }: 
       );
     }
 
-    const item = ((await file(location, `${where}: "${location}"`)) as Record<string, any>)[kind]?.[name];
+    const held = ((await file(location, `${where}: "${location}"`)) as Record<string, any>)[kind];
+    const item = held && Object.prototype.hasOwnProperty.call(held, name) ? held[name] : undefined;
     if (item === undefined) throw new InvalidReferenceError(`${where}: "${location}" has no ${kind.slice(0, -1)} "${name}".`);
 
     stack.push(key);
-    if (kind === 'sets') {
-      document.sets![local] = { ...item, sources: await inline(item.sources ?? [], location) };
-    } else {
-      const contexts: Record<string, TokenSource[]> = {};
-      for (const [context, sources] of Object.entries(item.contexts ?? {})) {
-        contexts[context] = await inline(sources as TokenSource[], location);
-      }
-      document.modifiers![local] = { ...item, contexts };
-      modifierFrom.set(name, key);
-    }
+    const value = await inlineIn(kind, item, location, `${kind.slice(0, -1)} "${name}" in "${location}"`);
+    // Defined rather than assigned, so `__proto__` is a name like any other.
+    Object.defineProperty(document[kind], local, { value, enumerable: true, writable: true, configurable: true });
+    if (kind === 'modifiers') modifierFrom.set(name, key);
     stack.pop();
     copied.add(key);
     return pointer;
@@ -181,24 +178,29 @@ export async function load(given: string | string[], { read, name, overrides }: 
       throw new InvalidReferenceError(`${where} names a URI; only relative and absolute file paths are followed.`);
     }
 
-    const [path, fragment = ''] = ref.split('#');
+    // Cut at the first '#' only: a set copied in from another document has one in its name.
+    const [path, ...rest] = ref.split('#');
+    const fragment = rest.join('#');
     const location = path === '' ? at : joinLocation(at, path);
     const where = mapped === undefined ? written : `${written} (mapped to "${location}")`;
+    if (fragment && !fragment.startsWith('/'))
+      throw new InvalidReferenceError(`${where} is not a JSON Pointer: a pointer starts with "#/".`);
     if (mapped !== undefined || !$ref.startsWith('#')) reads.push({ ref: $ref, holder: at, location, overridden: mapped !== undefined });
     // The wrapper's references are load's, not the person's: a file of the list is named as the entry is.
     const own = wrapped && at === entry && mapped === undefined;
     const target = await file(location, own ? `the entry's token file "${location}"` : `${where}: "${location}"`);
-    const named = /^\/(sets|modifiers)\/([^/]+)$/.exec(fragment);
+    const named = /^\/(?:sets|modifiers)\/([^/]+)$/.exec(fragment);
 
     if (isResolverDocument(target)) {
-      if (!named) {
-        // The entry's own odd pointers are Resolver's to judge.
-        if (location === entry && fragment) return { ...siblings, $ref: `#${fragment}` };
+      // The entry's own odd pointers are Resolver's to judge.
+      if (!named && !(location === entry && fragment)) {
         throw new InvalidReferenceError(`${where} names a resolver document; point at one of its sets or modifiers.`);
       }
-      const name = named[2].replace(/~1/g, '/').replace(/~0/g, '~');
-      const pointer = await copy(location, named[1] as 'sets' | 'modifiers', name, where);
-      return { ...siblings, $ref: pointer };
+      const kind = fragment.startsWith('/modifiers/') ? 'modifiers' : 'sets';
+      const pointer = named ? await copy(location, kind, pointerKey(named[1], (target as ResolverDocument)[kind]), where) : `#${fragment}`;
+      // What is written beside the pointer overrides what it names, and may name files of its own.
+      const overriding = (kind === 'sets' ? 'sources' : 'contexts') in siblings;
+      return { ...(overriding ? await inlineIn(kind, siblings, at, written) : siblings), $ref: pointer };
     }
     if (inOrder) {
       throw new InvalidReferenceError(
@@ -232,19 +234,29 @@ export async function load(given: string | string[], { read, name, overrides }: 
     return out;
   };
 
+  /** `item`, a set or a modifier (`kind`) or what overrides one beside its pointer, with the files its sources name read. */
+  const inlineIn = async (kind: 'sets' | 'modifiers', item: any, at: string, what: string): Promise<any> => {
+    if (kind === 'sets') {
+      validateSources(`The "sources" of ${what}`, item?.sources);
+      return { ...item, sources: await inline(item.sources, at) };
+    }
+    validateContexts(what, item?.contexts);
+    const contexts: Array<[string, TokenSource[]]> = [];
+    for (const [context, sources] of Object.entries(item.contexts)) contexts.push([context, await inline(sources as TokenSource[], at)]);
+    return { ...item, contexts: Object.fromEntries(contexts) };
+  };
+
   for (const name of Object.keys(root.sets ?? {})) await copy(entry, 'sets', name, `set "${name}" in "${entry}"`);
   for (const name of Object.keys(root.modifiers ?? {})) await copy(entry, 'modifiers', name, `modifier "${name}" in "${entry}"`);
 
   const order: ResolverDocument['resolutionOrder'] = [];
-  for (const item of root.resolutionOrder ?? []) {
+  validateSources(`The "resolutionOrder" of "${entry}"`, root.resolutionOrder);
+  for (const item of root.resolutionOrder) {
     if (isReferenceObject(item)) {
       order.push((await follow(item, entry, true)) as typeof item);
-    } else if ('contexts' in item && item.contexts) {
-      const contexts: Record<string, TokenSource[]> = {};
-      for (const [context, sources] of Object.entries(item.contexts)) contexts[context] = await inline(sources as TokenSource[], entry);
-      order.push({ ...item, contexts } as typeof item);
     } else {
-      order.push({ ...item, sources: await inline((item as { sources?: TokenSource[] }).sources ?? [], entry) } as typeof item);
+      const kind = item.type === 'modifier' || 'contexts' in item ? 'modifiers' : 'sets';
+      order.push(await inlineIn(kind, item, entry, `${kind.slice(0, -1)} "${item.name}" in "${entry}"`));
     }
   }
   document.resolutionOrder = order;

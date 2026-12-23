@@ -12,6 +12,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Resolver } from '../../../src/resolver/resolver.js';
+import { load } from '../../../src/resolver/load.js';
 import { ResolverValidationError, InvalidInputError, InvalidReferenceError } from '../../../src/resolver/errors.js';
 import type { ResolverDocument } from '../../../src/resolver/types.js';
 
@@ -179,6 +180,14 @@ describe('Resolver — document validation', () => {
     );
   });
 
+  it('refuses a default that only every object has', () => {
+    const modifiers = { theme: { default: 'constructor', contexts: { light: [], dark: [] } } };
+    assert.throws(
+      () => new Resolver({ version: '2025-11-01', modifiers, resolutionOrder: [] }),
+      /Modifier "theme" declares default "constructor" which is not a valid context\. Valid contexts: light, dark\./,
+    );
+  });
+
   it('throws ResolverValidationError for inline resolutionOrder item missing "name"', () => {
     assert.throws(
       () =>
@@ -302,6 +311,19 @@ describe('Resolver — input validation', () => {
         return true;
       },
     );
+  });
+
+  it('throws InvalidInputError for any key when the document has no modifiers', () => {
+    const resolver = new Resolver({
+      version: '2025-11-01',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(1) } }] } },
+      resolutionOrder: [{ $ref: '#/sets/s' }],
+    });
+    const input = { theme: 'dark' };
+    for (const ask of [() => resolver.resolve(input), () => resolver.valueAt('gap', input), () => resolver.getModeName(input)]) {
+      assert.throws(ask, { name: 'InvalidInputError', message: 'Input key "theme" does not correspond to any declared modifier.' });
+    }
+    assert.deepEqual(resolver.valueAt('gap', {}), px(1));
   });
 
   it('throws InvalidInputError for an invalid context value', () => {
@@ -648,6 +670,56 @@ describe('Resolver — $ref resolution', () => {
   });
 });
 
+describe('Resolver — a node cannot be both a token and a group', () => {
+  const colour = (v: number) => ({ $type: 'color', $value: srgb(v, v, v) });
+  const doc = (...sources: Record<string, any>[]): ResolverDocument => ({
+    version: '2025-11-01',
+    name: 'ds',
+    sets: { base: { sources } },
+    resolutionOrder: [{ $ref: '#/sets/base' }],
+  });
+  const refusal = {
+    name: 'InvalidTokenError',
+    message: "Cannot add 'color.brand.hover': 'color.brand' is already a token, so it cannot also be a group.",
+  };
+
+  it('refuses a token with a token inside it, at any depth', () => {
+    const both = new Resolver(doc({ color: { brand: { ...colour(0), hover: colour(1) } } }));
+    assert.throws(() => both.resolveToDesignSystem(), refusal);
+    assert.throws(() => both.resolveAllToDesignSystem(), refusal);
+    assert.throws(
+      () => new Resolver(doc({ color: { brand: { ...colour(0), hover: { deep: colour(1) } } } })).resolveToDesignSystem(),
+      refusal,
+    );
+  });
+
+  it('refuses two sources that make one only once merged', () => {
+    const sources = [{ color: { brand: colour(0) } }, { color: { brand: { hover: colour(1) } } }];
+    assert.throws(() => new Resolver(doc(...sources)).resolveContextsToDesignSystem(), refusal);
+    assert.throws(() => new Resolver(doc(...sources.reverse())).resolveContextsToDesignSystem(), refusal);
+  });
+
+  it('refuses either of the two, and what references them, in valueAt(), and answers for the rest', () => {
+    const both = { color: { brand: { ...colour(0), hover: colour(1) } } };
+    const alias = { $type: 'color', $value: '{color.brand.hover}' };
+    const resolver = new Resolver(doc(both, { alias, other: colour(0.5) }));
+    for (const path of ['color.brand', 'color.brand.hover', 'alias']) assert.throws(() => resolver.valueAt(path), refusal, path);
+    assert.deepEqual(resolver.valueAt('other'), srgb(0.5, 0.5, 0.5));
+
+    const contexts = { a: [{ color: { brand: colour(0) } }], b: [{ color: { brand: { hover: colour(1) } } }] };
+    const apart = new Resolver({ ...doc(), modifiers: { m: { contexts } }, resolutionOrder: [{ $ref: '#/modifiers/m' }] });
+    assert.deepEqual(apart.valueAt('color.brand', { m: 'a' }), srgb(0, 0, 0));
+    assert.deepEqual(apart.valueAt('color.brand.hover', { m: 'b' }), srgb(1, 1, 1));
+  });
+
+  it('loads a token with a key beside its $value that holds no token', () => {
+    const noted = { ...colour(0), comment: 'x', attributes: { category: 'brand', tags: ['a'] } };
+    const collection = new Resolver(doc({ color: { brand: noted } })).resolveToDesignSystem().getCollection('ds')!;
+    assert.deepEqual(collection.getAllPaths(), ['color.brand']);
+    assert.deepEqual(collection.getToken('color.brand')!.$value, srgb(0, 0, 0));
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 5. Alias preservation (tokens with $value references remain as-is)
 // ---------------------------------------------------------------------------
@@ -967,6 +1039,164 @@ describe('Resolver — overrides beside a $ref, honoured everywhere resolve() ho
 });
 
 // ---------------------------------------------------------------------------
+// Sources and contexts of the wrong shape (Resolver §4.1: a set MUST contain sources, a modifier MUST declare contexts)
+// ---------------------------------------------------------------------------
+
+describe('Resolver — sources and contexts of the wrong shape', () => {
+  const GAP = { gap: { $type: 'dimension', $value: px(4) } };
+  const set = (base: unknown) => ({ version: '2025-11-01', sets: { base }, resolutionOrder: [{ $ref: '#/sets/base' }] });
+  const modifier = (theme: unknown) => ({ version: '2025-11-01', modifiers: { theme }, resolutionOrder: [{ $ref: '#/modifiers/theme' }] });
+  const order = (item: unknown) => ({ ...set({ sources: [GAP] }), resolutionOrder: [item] });
+
+  const SHAPES: Array<[what: string, doc: unknown, message: RegExp]> = [
+    ['a set with its sources misspelt', set({ source: [GAP] }), /The "sources" of set "base".* must be an array/],
+    ['a set whose sources are an object', set({ sources: GAP }), /The "sources" of set "base".* must be an array/],
+    ['a set that is null', set(null), /The "sources" of set "base".* must be an array/],
+    ['a set nothing names', { ...order({ $ref: '#/sets/base' }), sets: { base: { sources: [GAP] }, spare: {} } }, /set "spare"/],
+    [
+      'a set given its sources only beside its $ref',
+      { ...order({ $ref: '#/sets/base', sources: [GAP] }), sets: { base: {} } },
+      /set "base"/,
+    ],
+    ['a source that is null', set({ sources: [null] }), /The "sources" of set "base".* must hold objects only, got null/],
+    ['a source that is a file name', set({ sources: ['a.json'] }), /must hold objects only, got "a\.json"/],
+    ['a source whose $ref is a number', set({ sources: [{ $ref: 5 }] }), /set "base".* must give a \$ref as a string, got 5/],
+    [
+      'sources beside a $ref that are no array',
+      order({ $ref: '#/sets/base', sources: GAP }),
+      /The "sources" of \$ref "#\/sets\/base".* must be an array/,
+    ],
+    ['an inline set with no sources', order({ type: 'set', name: 'extra' }), /The "sources" of set "extra".* must be an array/],
+    ['a modifier with no contexts', modifier({ default: 'a' }), /The "contexts" of modifier "theme".* must be an object/],
+    ['a modifier that is null', modifier(null), /The "contexts" of modifier "theme".* must be an object/],
+    ['a context that is one source', modifier({ contexts: { a: GAP, b: [] } }), /Context "a" of modifier "theme".* must be an array/],
+    ['a context that is null', modifier({ contexts: { a: [], b: null } }), /Context "b" of modifier "theme".* must be an array/],
+    ['an inline modifier with no contexts', order({ type: 'modifier', name: 'm' }), /The "contexts" of modifier "m".* must be an object/],
+    ['an item of resolutionOrder that is null', order(null), /"resolutionOrder".* must hold objects only, got null/],
+    ['an item of resolutionOrder whose $ref is a number', order({ $ref: 5 }), /"resolutionOrder".* must give a \$ref as a string, got 5/],
+  ];
+
+  for (const [what, doc, message] of SHAPES) {
+    it(`refuses ${what}, alone and through load()`, async () => {
+      assert.throws(() => new Resolver(doc as ResolverDocument), { name: 'ResolverValidationError', message });
+      await assert.rejects(load('ds.resolver.json', { read: async () => JSON.stringify(doc) }), {
+        name: 'ResolverValidationError',
+        message,
+      });
+    });
+  }
+
+  it('takes a set and a context with no source', async () => {
+    const doc = { ...modifier({ default: 'a', contexts: { a: [], b: [] } }), sets: { base: { sources: [] } } } as ResolverDocument;
+    assert.deepEqual(new Resolver(doc).resolve(), {});
+    const { document } = await load('ds.resolver.json', { read: async () => JSON.stringify(doc) });
+    assert.deepEqual(new Resolver(document).resolve(), {});
+  });
+
+  it('refuses a $ref to a modifier there is none of in every answer', () => {
+    const resolver = new Resolver(order({ $ref: '#/modifiers/nope' }) as ResolverDocument);
+    for (const ask of [() => resolver.resolve(), () => resolver.contextsOf('gap'), () => resolver.dependsOn('gap')]) {
+      assert.throws(ask, { name: 'InvalidReferenceError', message: '$ref "#/modifiers/nope" could not be resolved within the document.' });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A name read from a pointer is the name the document gives (RFC 6901)
+// ---------------------------------------------------------------------------
+
+describe('Resolver — a set or modifier whose name a pointer escapes', () => {
+  const WHITE = srgb(1, 1, 1);
+  const BLACK = srgb(0, 0, 0);
+  const doc = (modifier: string, segment: string, withDefault = true): ResolverDocument => ({
+    version: '2025-11-01',
+    name: 'ds',
+    sets: { base: { sources: [{ bg: { $type: 'color', $value: WHITE } }] } },
+    modifiers: { [modifier]: { ...(withDefault ? { default: 'light' } : {}), contexts: { light: [], dark: [{ bg: { $value: BLACK } }] } } },
+    resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: `#/modifiers/${segment}` }],
+  });
+
+  // The last two are written as they are, though a percent-decoder would read another name in them.
+  for (const [name, segment] of [
+    ['color/scheme', 'color~1scheme'],
+    ['a~b', 'a~0b'],
+    ['my mod', 'my%20mod'],
+    ['50%', '50%'],
+    ['a%20b', 'a%20b'],
+  ]) {
+    it(`takes the context asked for of "${name}", named by "${segment}"`, () => {
+      const resolver = new Resolver(doc(name, segment));
+      assert.deepEqual(resolver.resolve({ [name]: 'dark' }).bg.$value, BLACK);
+      assert.deepEqual(resolver.valueAt('bg', { [name]: 'dark' }), BLACK);
+      assert.deepEqual(resolver.dependsOn('bg'), { direct: [name], through: [] });
+      assert.deepEqual(resolver.resolveContextsToDesignSystem().resolveValue('ds.bg', `${name}=dark`), BLACK);
+      assert.deepEqual(
+        resolver.getModifiers('precedence').map((m) => m.name),
+        [name],
+      );
+      assert.deepEqual(new Resolver(doc(name, segment, false)).resolve({ [name]: 'dark' }).bg.$value, BLACK);
+      assert.throws(() => new Resolver(doc(name, segment, false)).resolve({}), new RegExp(`Modifier "${name}" has no default`));
+    });
+  }
+
+  it('takes the overrides beside such a $ref, and counts the name once', () => {
+    const named = doc('my mod', 'my%20mod');
+    const [base, ref] = named.resolutionOrder;
+    const overridden = new Resolver({ ...named, resolutionOrder: [base, { ...ref, default: 'dark' }] });
+    assert.deepEqual(overridden.resolve({}).bg.$value, BLACK);
+    assert.throws(
+      () => new Resolver({ ...named, resolutionOrder: [base, ref, { $ref: '#/modifiers/my mod' }] }),
+      /Duplicate name "my mod"/,
+    );
+  });
+
+  it('finds a set by its percent-encoded name only when none has the name as written', () => {
+    const one = (v: typeof WHITE) => ({ sources: [{ bg: { $type: 'color', $value: v } }] });
+    const resolve = (sets: ResolverDocument['sets'], segment: string) =>
+      new Resolver({ version: '2025-11-01', sets, resolutionOrder: [{ $ref: `#/sets/${segment}` }] }).resolve().bg.$value;
+    assert.deepEqual(resolve({ 'my set': one(BLACK) }, 'my%20set'), BLACK);
+    assert.deepEqual(resolve({ '50%': one(BLACK) }, '50%'), BLACK);
+    assert.deepEqual(resolve({ 'a b': one(WHITE), 'a%20b': one(BLACK) }, 'a%20b'), BLACK);
+  });
+
+  it('names the modifier as the document does when a source refers to it', () => {
+    const inside = doc('color/scheme', 'color~1scheme');
+    inside.sets!.base.sources.push({ $ref: '#/modifiers/color~1scheme' });
+    assert.throws(() => new Resolver(inside).resolve({}), /A set references modifier "color\/scheme" via \$ref/);
+  });
+
+  it('refuses a pointer that goes on past the name, naming it, in every answer', () => {
+    const doc = (order: string, source: string): ResolverDocument => ({
+      version: '2025-11-01',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(1) } }] }, t: { sources: [{ $ref: source }] } },
+      modifiers: { m: { default: 'a', contexts: { a: [], b: [] } } },
+      resolutionOrder: [{ $ref: order }, { $ref: '#/sets/t' }],
+    });
+    for (const [order, source, message] of [
+      ['#/sets/s/sources', '#/sets/s', '$ref "#/sets/s/sources" does not point to a set or modifier.'],
+      ['#/sets/s/sources/0/gap', '#/sets/s', '$ref "#/sets/s/sources/0/gap" does not point to a set or modifier.'],
+      ['#/modifiers/m/contexts/b', '#/sets/s', '$ref "#/modifiers/m/contexts/b" does not point to a set or modifier.'],
+      ['#/sets/s', '#/sets/s/sources/0', '$ref "#/sets/s/sources/0" in a token source must point to a named set (#/sets/<name>).'],
+    ]) {
+      const resolver = new Resolver(doc(order, source));
+      for (const ask of [() => resolver.resolve(), () => resolver.valueAt('gap'), () => resolver.contextsOf('gap')]) {
+        assert.throws(ask, { name: 'InvalidReferenceError', message });
+      }
+    }
+  });
+
+  it('refuses a pointer that names what every object has, and one that does not start with #/', () => {
+    const at = ($ref: string) => new Resolver({ version: '2025-11-01', sets: {}, modifiers: {}, resolutionOrder: [{ $ref }] });
+    assert.throws(() => at('#/sets/constructor').resolve(), /\$ref "#\/sets\/constructor" could not be resolved within the document/);
+    assert.throws(() => at('#/modifiers/constructor').resolve(), InvalidReferenceError);
+    assert.throws(() => at('#sets/base').resolve(), {
+      name: 'InvalidReferenceError',
+      message: '$ref "#sets/base" is not a JSON Pointer: a pointer starts with "#/".',
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Names in an input match as resolve() matches them, without regard to case (Resolver §5.1)
 // ---------------------------------------------------------------------------
 
@@ -1035,6 +1265,76 @@ describe('Resolver — __proto__, constructor and valueOf are ordinary names in 
     assert.deepEqual(collection.getAllPaths(), ['__proto__.evil', 'constructor', 'valueOf.a']);
     assert.deepEqual(collection.getToken('__proto__.evil')!.$value, { value: 1, unit: 'px' });
     assert.equal(({} as Record<string, unknown>).evil, undefined);
+  });
+
+  it('reads a token under one with valueAt(), and writes nothing into what every object has', () => {
+    const token = (value: number) => ({ $type: 'dimension', $value: px(value) });
+    const base = JSON.parse(
+      JSON.stringify({ constructor: { a: token(1) }, toString: { b: token(2) }, '~proto~': { c: token(3) } }).replace(
+        '~proto~',
+        '__proto__',
+      ),
+    );
+    const resolver = new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { s: { sources: [base] } },
+      resolutionOrder: [{ $ref: '#/sets/s' }],
+    });
+    const system = resolver.resolveToDesignSystem();
+
+    for (const path of ['constructor.a', 'toString.b', '__proto__.c']) {
+      assert.deepEqual(resolver.valueAt(path), system.resolveValue(`ds.${path}`), path);
+    }
+    assert.equal((Object as unknown as Record<string, unknown>).a, undefined);
+    assert.equal((Object.prototype.toString as unknown as Record<string, unknown>).b, undefined);
+    assert.equal(({} as Record<string, unknown>).c, undefined);
+  });
+
+  it('takes them as the names of a modifier and of its contexts', () => {
+    const resolver = new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(8) } }] } },
+      modifiers: { constructor: { default: 'plain', contexts: { plain: [], valueOf: [{ gap: { $value: px(4) } }] } } },
+      resolutionOrder: [{ $ref: '#/sets/s' }, { $ref: '#/modifiers/constructor' }],
+    });
+
+    assert.deepEqual(resolver.resolve({}).gap.$value, px(8));
+    const collection = resolver.resolveContextsToDesignSystem().getCollection('ds')!;
+    assert.deepEqual(collection.getModes(), ['plain', 'valueOf']);
+    assert.deepEqual(collection.getToken('gap', 'constructor=valueOf')!.$value, px(4));
+
+    const contexts = JSON.parse('{ "plain": [], "__proto__": [{ "gap": { "$value": { "value": 2, "unit": "px" } } }] }');
+    const other = new Resolver({
+      version: '2025-11-01',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(8) } }] } },
+      modifiers: { m: { default: 'plain', contexts } },
+      resolutionOrder: [{ $ref: '#/sets/s' }, { $ref: '#/modifiers/m' }],
+    });
+    assert.deepEqual(other.valueAt('gap', { m: '__proto__' }), px(2));
+  });
+
+  it('answers alike for a modifier named __proto__ in every build, alone and through load()', async () => {
+    const text = JSON.stringify({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(1) } }] } },
+      modifiers: { '~proto~': { default: 'a', contexts: { a: [], '~proto~': [{ gap: { $value: px(2) } }] } } },
+      resolutionOrder: [{ $ref: '#/sets/s' }, { $ref: '#/modifiers/~proto~' }],
+    }).replaceAll('~proto~', '__proto__');
+    const { document } = await load('ds.resolver.json', { read: async () => text });
+
+    for (const resolver of [new Resolver(JSON.parse(text)), new Resolver(document)]) {
+      const chosen = { ['__proto__']: '__proto__' };
+      assert.deepEqual(resolver.getPermutations(), [{ ['__proto__']: 'a' }, chosen]);
+      assert.deepEqual(resolver.valueAt('gap', chosen), px(2));
+      for (const system of [resolver.resolveAllToDesignSystem(), resolver.resolveContextsToDesignSystem()]) {
+        assert.deepEqual(system.getCollection('ds')!.getModes(), ['a', '__proto__']);
+        assert.deepEqual(system.resolveValue('ds.gap'), px(1));
+        assert.deepEqual(system.resolveValue('ds.gap', '__proto__=__proto__'), px(2));
+      }
+    }
   });
 });
 
@@ -1147,6 +1447,42 @@ describe('Resolver — a set whose sources refer back to it', () => {
     assert.throws(() => new Resolver(itself).resolve(), { name: 'InvalidReferenceError', message: /#\/sets\/a → #\/sets\/a/ });
     assert.throws(() => new Resolver(around).resolve(), { name: 'InvalidReferenceError', message: /#\/sets\/a → #\/sets\/b → #\/sets\/a/ });
     assert.throws(() => new Resolver(around).contextsOf('gap'), InvalidReferenceError);
+  });
+
+  it('reads the set itself from the sources that replace its own beside a $ref, which is no cycle', async () => {
+    const own = { gap: GAP, pad: GAP };
+    const over = { gap: { $type: 'dimension', $value: px(8) } };
+    const extended = { $ref: '#/sets/a', sources: [{ $ref: '#/sets/a' }, over] };
+    const doc = (sources: unknown[], order: unknown) =>
+      ({ version: '2025-11-01', sets: { a: { sources: [own] }, b: { sources } }, resolutionOrder: [order] }) as ResolverDocument;
+
+    for (const named of [doc([], extended), doc([extended], { $ref: '#/sets/b' })]) {
+      const { document } = await load('ds.resolver.json', { read: async () => JSON.stringify(named) });
+      for (const resolver of [new Resolver(named), new Resolver(document)]) {
+        assert.deepEqual(resolver.resolve().gap.$value, px(8));
+        assert.deepEqual(resolver.resolve().pad.$value, px(4));
+        assert.deepEqual(resolver.valueAt('gap'), px(8));
+      }
+    }
+
+    const files: Record<string, unknown> = {
+      'ds.resolver.json': doc([], { $ref: '#/sets/a', sources: [{ $ref: '#/sets/a' }, { $ref: 'over.json' }] }),
+      'over.json': over,
+    };
+    const { document } = await load('ds.resolver.json', { read: async (location) => JSON.stringify(files[location]) });
+    assert.deepEqual(new Resolver(document).resolve().gap.$value, px(8));
+  });
+
+  it('refuses a set that holds a $ref to itself, whatever is written beside it', () => {
+    const parent = { sources: [{ $ref: '#/sets/a', sources: [{ gap: GAP }] }] };
+    const around = { sources: [{ $ref: '#/sets/a', sources: [{ $ref: '#/sets/b' }] }] };
+    for (const sets of [{ a: parent }, { a: { sources: [] }, b: around }]) {
+      const doc = { version: '2025-11-01', sets, resolutionOrder: [{ $ref: `#/sets/${Object.keys(sets).pop()}` }] };
+      assert.throws(() => new Resolver(doc as unknown as ResolverDocument).resolve(), {
+        name: 'InvalidReferenceError',
+        message: /closes a cycle/,
+      });
+    }
   });
 
   it('still reads a set that two sources name, which is no cycle', () => {

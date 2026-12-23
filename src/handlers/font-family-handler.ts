@@ -1,6 +1,6 @@
 import type { DesignToken } from '../core/design-token.js';
 import type { TokenTypeHandler } from './handler.js';
-import { fontFamilyNames, isFontFamilyList } from '../utils/font-family.js';
+import { fontFamilyNames } from '../utils/font-family.js';
 
 /**
  * A handler for `fontFamily` tokens, also the gate of a typography's `fontFamily` member.
@@ -20,9 +20,9 @@ export const fontFamilyHandler: TokenTypeHandler = {
   normalize: (value: unknown, path: string): string | string[] => {
     if (typeof value === 'string') {
       if (value.trim() === '') throw new Error(`Token "${path}": fontFamily must not be an empty name.`);
-      if (!isFontFamilyList(value)) return value;
       try {
-        return fontFamilyNames(value);
+        const names = fontFamilyNames(value);
+        return names.length > 1 ? names : value;
       } catch (error) {
         throw new Error(`Token "${path}": ${(error as Error).message}`);
       }

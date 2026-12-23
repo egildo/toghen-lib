@@ -149,8 +149,8 @@ function unresolvable(
  * @throws {UnresolvableReferenceError} When a reference names no token, names a
  *   group, or is malformed, or is a JSON Pointer `$ref`, which is not supported yet
  * @throws {CircularReferenceError} When references form a cycle
- * @throws {InvalidInterpolationError} When a non-scalar is interpolated into a
- *   string
+ * @throws {InvalidInterpolationError} When a non-scalar, or a colour that cannot
+ *   be written, is interpolated into a string
  */
 export function resolveTokenValue(token: DesignToken, collection: Collection, mode: string, originPath: string): unknown {
   return walk(token.$value, {
@@ -201,11 +201,7 @@ function walk(value: unknown, ctx: AliasContext): unknown {
         'a JSON Pointer $ref (W3C DTCG §7.1.2) is not supported yet; write the reference as {path}',
       );
     }
-    const resolved: Record<string, unknown> = {};
-    for (const [key, member] of Object.entries(value as Record<string, unknown>)) {
-      resolved[key] = walk(member, descend(ctx, key));
-    }
-    return resolved;
+    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, walk(member, descend(ctx, key))]));
   }
 
   return value;
@@ -400,17 +396,30 @@ function toInterpolable(value: unknown, reference: string, ctx: AliasContext): s
       return `${v.value}${v.unit}`;
     }
     if (typeof v.colorSpace === 'string' && Array.isArray(v.components)) {
-      return spellCssColor(value as ColorValue);
+      try {
+        return spellCssColor(value as ColorValue);
+      } catch (error) {
+        // An untyped token's colour was never checked, so its space or its components may be ones lib cannot write.
+        throw notInterpolable(reference, ctx, `a colour that cannot be written: ${(error as Error).message}`);
+      }
     }
   }
 
   const shape = Array.isArray(value) ? 'an array' : `a ${value === null ? 'null' : typeof value}`;
 
-  throw new InvalidInterpolationError(
+  throw notInterpolable(
+    reference,
+    ctx,
+    `${shape}, which cannot be interpolated into a string. Use the reference as the entire $value instead.`,
+  );
+}
+
+/** Builds an `InvalidInterpolationError` that names the reference and the token whose string holds it. */
+function notInterpolable(reference: string, ctx: AliasContext, resolvedTo: string): InvalidInterpolationError {
+  return new InvalidInterpolationError(
     `Reference ${reference} inside the string value of token ` +
       `"${ctx.collection.name}.${ctx.originPath}" at ${formatValuePath(ctx.valuePath)} ` +
-      `(mode "${ctx.mode}") resolved to ${shape}, which cannot be interpolated into a ` +
-      `string. Use the reference as the entire $value instead.`,
+      `(mode "${ctx.mode}") resolved to ${resolvedTo}`,
     reference,
     `${ctx.collection.name}.${ctx.originPath}`,
   );
@@ -421,8 +430,8 @@ function toInterpolable(value: unknown, reference: string, ctx: AliasContext): s
  *
  * W3C DTCG §5.2.2 orders type resolution as: the token's own `$type`, else the
  * resolved type of the token it references, else the nearest parent group's
- * `$type`. This covers the middle rung, following a chain of references until
- * one of them settles the type.
+ * `$type`. This covers the middle rung. The resolved type of the token it
+ * references is found by the same three rungs, so the function calls itself.
  *
  * Returns `null` rather than throwing on a broken or circular chain: the value
  * resolution that follows reports those with far better context, and raising
@@ -432,44 +441,30 @@ function toInterpolable(value: unknown, reference: string, ctx: AliasContext): s
  * @param collection - The collection that owns the token
  * @param mode - A concrete mode name
  * @param originPath - The token's collection-relative path
+ * @param seen - The paths already followed, which end a cycle
  * @returns The inherited type, or `null` if none can be determined this way
  */
-export function resolveTypeThroughAlias(value: unknown, collection: Collection, mode: string, originPath: string): string | null {
-  const seen = new Set<string>([cycleKey(collection.name, originPath)]);
-  let current = value;
+export function resolveTypeThroughAlias(
+  value: unknown,
+  collection: Collection,
+  mode: string,
+  originPath: string,
+  seen: readonly string[] = [originPath],
+): string | null {
+  if (!isWholeReference(value)) return null;
+  const path = (value as string).slice(1, -1);
 
-  while (isWholeReference(current)) {
-    const path = (current as string).slice(1, -1);
-
-    try {
-      parseReferencePath(path);
-    } catch {
-      return null;
-    }
-
-    const key = cycleKey(collection.name, path);
-    if (seen.has(key)) {
-      return null;
-    }
-    seen.add(key);
-
-    const target = collection.getToken(path, mode);
-    if (!target) {
-      return null;
-    }
-
-    if (target.$type) {
-      return target.$type;
-    }
-
-    // The target has no explicit type either. If it is itself a reference,
-    // keep following; otherwise fall back to its own group inheritance.
-    if (!isWholeReference(target.$value)) {
-      return inheritedAttribute(collection, path, '$type', mode) ?? null;
-    }
-
-    current = target.$value;
+  try {
+    parseReferencePath(path);
+  } catch {
+    return null;
   }
 
-  return null;
+  const target = seen.includes(path) ? null : collection.getToken(path, mode);
+  if (!target) return null;
+  return (
+    target.$type ||
+    resolveTypeThroughAlias(target.$value, collection, mode, path, [...seen, path]) ||
+    inheritedAttribute(collection, path, '$type', mode)
+  );
 }

@@ -134,6 +134,80 @@ describe('load', () => {
     assert.equal(new Resolver(document).resolve().a.$value, 1);
   });
 
+  it('reads a percent-encoded fragment, and a name with a percent sign as written', async () => {
+    const one = (value: number) => ({ a: { $type: 'number', $value: value } });
+    const { read } = files({
+      'ds.resolver.json': {
+        version: '2025-11-01',
+        name: 'ds',
+        sets: { base: { sources: [{ $ref: 'p.json#/my%20group' }, { $ref: '100%/shared.resolver.json#/sets/50%' }] } },
+        resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '100%/shared.resolver.json#/modifiers/my%20mod' }],
+      },
+      'p.json': { 'my group': { b: { $type: 'number', $value: 1 } } },
+      '100%/shared.resolver.json': {
+        version: '2025-11-01',
+        sets: { '50%': { sources: [one(2)] } },
+        modifiers: { 'my mod': { default: 'x', contexts: { x: [], y: [one(3)] } } },
+        resolutionOrder: [],
+      },
+    });
+    const system = new Resolver((await load('ds.resolver.json', { read })).document).resolveAllToDesignSystem();
+    assert.equal(system.resolveValue('ds.b'), 1);
+    assert.equal(system.resolveValue('ds.a'), 2);
+    assert.equal(system.resolveValue('ds.a', 'my mod=y'), 3);
+  });
+
+  it('follows the file references of what overrides a set or a modifier beside its $ref', async () => {
+    const one = (value: number) => ({ a: { $type: 'number', $value: value } });
+    const { read, asked } = files({
+      'ds.resolver.json': {
+        version: '2025-11-01',
+        name: 'ds',
+        sets: {
+          base: { sources: [{ $ref: 'one.json' }] },
+          nested: { sources: [{ $ref: '#/sets/base', sources: [{ $ref: 'two.json' }] }] },
+        },
+        modifiers: { theme: { default: 'x', contexts: { x: [], y: [] } } },
+        resolutionOrder: [
+          { $ref: '#/sets/nested' },
+          { $ref: 'lib/shared.resolver.json#/sets/base', sources: [{ $ref: 'three.json' }] },
+          { $ref: '#/modifiers/theme', contexts: { x: [], y: [{ $ref: 'four.json' }] } },
+        ],
+      },
+      'one.json': one(1),
+      'two.json': { ...one(2), b: { $type: 'number', $value: 2 } },
+      'three.json': one(3),
+      'four.json': one(4),
+      'lib/shared.resolver.json': { version: '2025-11-01', sets: { base: { sources: [] } }, resolutionOrder: [] },
+    });
+    const { document, origins, reads } = await load('ds.resolver.json', { read });
+    const system = new Resolver(document).resolveAllToDesignSystem();
+    assert.equal(system.resolveValue('ds.b'), 2);
+    assert.equal(system.resolveValue('ds.a', 'x'), 3);
+    assert.equal(system.resolveValue('ds.a', 'y'), 4);
+    assert.deepEqual(origins.get('a'), ['one.json', 'two.json', 'three.json', 'four.json']);
+    assert.deepEqual(
+      reads.map(({ ref, holder }) => [ref, holder]),
+      ['one.json', 'two.json', 'lib/shared.resolver.json#/sets/base', 'three.json', 'four.json'].map((ref) => [ref, 'ds.resolver.json']),
+    );
+    assert.equal(asked.length, 6);
+  });
+
+  it('takes a group called sources beside a $ref to a token file as tokens', async () => {
+    const group = { a: { $type: 'number', $value: 1 } };
+    const { read } = files({
+      'ds.resolver.json': {
+        version: '2025-11-01',
+        name: 'ds',
+        sets: { base: { sources: [{ $ref: 'p.json', sources: group }] } },
+        resolutionOrder: [{ $ref: '#/sets/base' }],
+      },
+      'p.json': {},
+    });
+    const { document } = await load('ds.resolver.json', { read });
+    assert.equal(new Resolver(document).resolveToDesignSystem().resolveValue('ds.sources.a'), 1);
+  });
+
   it('says which files define each token', async () => {
     const { origins } = await load('design/ui/card/card.resolver.json', files(LAYERS));
     assert.deepEqual(origins.get('card.background'), ['design/ui/card/card.tokens.json']);
@@ -217,6 +291,33 @@ describe('load follows other resolver documents', () => {
     const { document } = await load('ui/card/card.resolver.json', files(SHARED));
     const refs = JSON.stringify(document).match(/"\$ref":"[^"]*"/g) ?? [];
     assert.ok(refs.length > 0 && refs.every((ref) => ref.startsWith('"$ref":"#')), refs.join(' '));
+  });
+
+  it('loads its own bundle again, as the entry and named by another document', async () => {
+    const { document } = await load('ui/card/card.resolver.json', files(SHARED));
+    const names = Object.keys(document.sets!).filter((name) => name.includes('#'));
+    assert.ok(names.length > 0);
+    const outer = {
+      version: '2025-11-01',
+      name: 'ds',
+      resolutionOrder: document.resolutionOrder.map((item) => ({ $ref: `bundle.json${(item as { $ref: string }).$ref}` })),
+    };
+    const fs = files({ 'bundle.json': document, 'outer.json': outer });
+    for (const entry of ['bundle.json', 'outer.json']) {
+      const again = new Resolver((await load(entry, fs)).document);
+      assert.deepEqual(again.resolve({ theme: 'dark' }), new Resolver(document).resolve({ theme: 'dark' }), entry);
+    }
+  });
+
+  it('copies a set called __proto__', async () => {
+    const fs = files({
+      'a.json':
+        '{ "version": "2025-11-01", "sets": { "__proto__": { "sources": [{ "$ref": "t.json" }] } }, "resolutionOrder": [{ "$ref": "#/sets/__proto__" }] }',
+      't.json': { gap: { $type: 'dimension', $value: { value: 1, unit: 'px' } } },
+    });
+    const { document } = await load('a.json', fs);
+    assert.deepEqual(Object.keys(document.sets!), ['__proto__']);
+    assert.deepEqual(new Resolver(document).valueAt('gap'), { value: 1, unit: 'px' });
   });
 
   it('copies a set reached twice once, and reads each file once', async () => {
@@ -311,6 +412,26 @@ describe('load refuses, naming the reference and the file', () => {
       load('r.json', files({ 'r.json': resolver({ $ref: 'p.json#/missing' }), 'p.json': json({}) })),
       /points to no group of tokens in "p\.json"/,
     );
+  });
+
+  it('a fragment that is no pointer, and a name that only every object has', async () => {
+    const { read } = files({ 'shared.resolver.json': { version: '2025-11-01', sets: {}, resolutionOrder: [] }, 'p.json': {} });
+    const refused = async ($ref: string, message: RegExp) => {
+      const entry = { version: '2025-11-01', sets: { base: { sources: [{ $ref }] } }, resolutionOrder: [] };
+      const reading = async (location: string) => (location === 'ds.resolver.json' ? json(entry) : read(location));
+      await assert.rejects(load('ds.resolver.json', { read: reading }), (error: Error) => {
+        assert.equal(error.name, 'InvalidReferenceError');
+        assert.match(error.message, message);
+        return true;
+      });
+    };
+    await refused(
+      'shared.resolver.json#sets/base',
+      /^\$ref "shared\.resolver\.json#sets\/base" in "ds\.resolver\.json" is not a JSON Pointer: a pointer starts with "#\/"\.$/,
+    );
+    await refused('p.json#color', /a pointer starts with "#\/"/);
+    await refused('shared.resolver.json#/sets/constructor', /has no set "constructor"/);
+    await refused('p.json#/constructor', /points to no group of tokens/);
   });
 
   it('a URI', async () => {

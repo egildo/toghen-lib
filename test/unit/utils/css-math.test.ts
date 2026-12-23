@@ -115,6 +115,7 @@ describe('computeCssNumeric: refusals, each with its sentence', () => {
     refused('1ex', 'length', "it is measured on the font's glyphs, which only the element has");
     refused('calc(5cqw + 1px)', 'length', 'a container unit is a fraction of a container, which only the page has');
     refused('var(--space)', 'length', 'a custom property has no value outside the page');
+    assert.throws(() => computeCssNumeric('16constructor', 'length'), /a dimension unit must be one of px, rem, pt, mm, got 'constructor'/);
     refused('calc(var(--space) * 2)', 'length', 'a custom property has no value outside the page');
   });
 
