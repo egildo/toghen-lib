@@ -10,7 +10,8 @@
 
 Every export answers a question of the core's question set ([specs.md](./specs.md#the-questions-the-core-answers)),
 is the shape of such an answer, or is the error it gives. The exports removed on 21 October 2026 are listed at the
-end, under [Removed exports](#removed-exports), each with what to ask instead.
+end, under [Removed exports](#removed-exports), each with what to ask instead. What loaded in 0.2.2 and is refused since
+0.3.0 is under [Documents that no longer load](#documents-that-no-longer-load).
 
 The package also ships its running example: `@toghen/lib/example/*` names a file of the `example/` folder, for instance `import.meta.resolve('@toghen/lib/example/ds.resolver.json')`.
 
@@ -70,7 +71,7 @@ import type {
   // Per-modifier queries
   LeafProperty, Step, Chain, ChainLink, NonFactorable, TokenContexts,
   // CSS spelling of a context, and loading
-  ContextSelector, LightDark, LoadOptions, LoadResult,
+  ContextSelector, LightDark, LoadOptions, LoadResult, Collision,
 } from '@toghen/lib';
 ```
 
@@ -344,7 +345,8 @@ The parts a token path passes through, the component they belong to, the twin al
 - Each part's `twin` is the path with that part removed: the twin along its axis. `rest` is the path with every
   part removed. See [the twin](./model.md#glossary).
 - `twinExists` and `restExists` say whether that path is a token with a value in `mode`, or, when `mode` is
-  omitted, in some mode.
+  omitted, in some mode. A path that is a group counts when a token under it has such a value, so the twin of the
+  group `button.selected` is the group `button`.
 - `component` is the group directly above the first part, `null` when the path passes through none.
 
 ```typescript
@@ -438,7 +440,7 @@ interface Part {
   axis: string;        // the axis the key is a value of: 'selection'
   spelling: string;    // the vocabulary's spelling for it: "[aria-pressed='true']"
   twin: string;        // the path with this part removed: the twin along its axis
-  twinExists: boolean; // whether the twin is a token with a value in the mode asked (in some mode when none is)
+  twinExists: boolean; // whether the twin is a token with a value in the mode asked (in some mode when none is), or a group holding one
 }
 
 interface Parts {
@@ -550,9 +552,10 @@ hand. An adapter that needs the per-modifier questions
 #### `check(): Check`
 
 What is wrong with the collection's tokens, in one call: the tokens with no value in some mode, the tokens
-[`cssPropertyName`](#csspropertyname) gives one custom-property name, the tokens that throw when resolved in a mode,
-and, for a collection a resolver built, the holes of every chain and every non-factorable token. A token added by
+[`cssPropertyName`](#csspropertyname) gives one custom-property name, the tokens whose references do not resolve in a
+mode, and, for a collection a resolver built, the holes of every chain and every non-factorable token. A token added by
 hand, which the resolver's document does not hold, is checked for its modes, its name and its references only.
+Where another token holds a token's generated path, it throws as [`contextsOf()`](#method-contextsof) does.
 
 `unresolvable` lists each token, once for each mode, that throws `UnresolvableReferenceError` or
 `CircularReferenceError` when it is resolved there: the reference that failed, exactly as written, braces included,
@@ -560,7 +563,8 @@ and the error's `reason`, or `'circular'` for a cycle. A token that reaches the 
 reference is listed too, with the reference that failed. In a cycle, each token on it is listed, with the reference
 that closes the cycle back to it: for `a` → `{b}` and `b` → `{a}`, `a` with `{a}` and `b` with `{b}`. A
 reference written in one context only is listed in the modes that context reaches. A non-scalar interpolated into a
-string is not listed, nor a colour that cannot be written: the reference resolves.
+string is not listed, nor a colour that cannot be written, nor a value its type refuses once it has resolved: the
+reference resolves. Such a token throws when it is read.
 
 ```typescript
 collection.check();
@@ -830,7 +834,7 @@ new Resolver(document: ResolverDocument)
 | Field | Required | Type | Description |
 |---|---|---|---|
 | `version` | yes | `"2025-11-01"` | The one version the specification fixes |
-| `name` | — | `string` | Names the collection the resolver builds, unless `collectionName` is given |
+| `name` | — | `string` | Names the collection the resolver builds, unless `collectionName` is given. With neither, the collection is `resolved` |
 | `description` | — | `string` | Read by the `description` getter |
 | `sets` | — | `Record<string, ResolverSet>` | Named static layers; a `ResolverSet` is `{ sources: TokenSource[], description?, $extensions? }` |
 | `modifiers` | — | `Record<string, ResolverModifier>` | Named conditional layers: `{ contexts: ModifierContexts, default?, description?, $extensions? }`, where `ModifierContexts` maps a context name to its `TokenSource[]` |
@@ -841,7 +845,6 @@ new Resolver(document: ResolverDocument)
 - A `ResolutionOrderItem` is a `ReferenceObject` naming `#/sets/<name>` or `#/modifiers/<name>`, or an `InlineSet` / `InlineModifier`, `{ name, type: 'set' | 'modifier', sources | contexts }`.
 - `Resolver` follows same-document pointers only (RFC 6901: `~1` is `/`, `~0` is `~`). A name is looked up as written, then percent-decoded, so `#/sets/my%20set` names the set `my set` and `#/sets/50%` the set `50%`. A pointer to a file is inlined first by [`load`](#loadentry-options-promiseloadresult).
 - Keys beside a `$ref` override what it names, shallowly: an object or array given there replaces the one it names whole. A modifier's `default` or `contexts` given beside its `$ref` in `resolutionOrder` is its default and its contexts in every answer: `resolve()`, `getModifiers()`, `getPermutations()`, mode names, the builds and the per-modifier queries. The set or modifier still declares its own `sources` or `contexts`. `sources` given beside a pointer to a set may name that set, which extends it: `{ "$ref": "#/sets/a", "sources": [{ "$ref": "#/sets/a" }, …] }`. `sources` and `contexts` given there may name files, which `load` follows relative to the file the `$ref` is written in.
-- `ResolverModifierDef` is an alias of `ResolverModifier`.
 
 A `ResolverInput` is `Record<string, string>`: a modifier name to a context name, matched regardless of case. It is what `resolve()`, `resolveToDesignSystem()`, `getModeName()` and the query methods that take an input take.
 
@@ -918,7 +921,7 @@ Calls `resolve()` for **one** context, loads the result into a single-mode `Coll
 
 ```typescript
 const ds = resolver.resolveToDesignSystem({ theme: 'dark' });
-const token = ds.resolveToken('resolved.color.primary');
+const token = ds.resolveToken('color.primary');
 // token.$value → { colorSpace: 'srgb', components: [1, 1, 1], hex: '#ffffff' }
 ```
 
@@ -945,7 +948,8 @@ multi-mode `Collection`: the **sum** of the contexts, where
 `resolveAllToDesignSystem()` builds their product. It is the build for
 modifiers switched independently at runtime, each by its own attribute or class.
 Modes are named by `getModeName()`, as in the full build. A combination is built
-only when it is listed in `combinations`.
+only when it is listed in `combinations`. Every modifier needs a `default`: without
+one there are no defaults to build, and it throws `InvalidInputError`.
 
 ```typescript
 // theme: light|dark, density: cosy|compact|spacious
@@ -965,7 +969,7 @@ Wherever a mode is accepted, against a collection built by either method above, 
 - `density=compact` is the defaults with density compact.
 - `theme=dark density=compact` is that combination.
 - Naming a default (`theme=light`) is the default mode.
-- A name may hold a space or an `=`: `contrast=high contrast theme=dark` is two pairs, since a pair begins at the name of a modifier the document declares, the longest that fits there.
+- A name may hold a space or an `=`: `contrast=high contrast theme=dark` is two pairs, since a pair begins at the name of a modifier the document declares, the longest that fits there. So a misspelt modifier after a pair is read as part of that pair's context, and the error names it so: `modifier 'theme' has no context 'dark densty=compact'`.
 
 The full name (`dark/compact`) keeps working. `Collection.modeNamed()` does the translation, and throws `InvalidModeError` for an unknown modifier, an unknown context, or a combination the collection did not build.
 
@@ -1262,7 +1266,7 @@ const { document: warm } = await load('tokens/ds.resolver.json', {
 | `entry` | Is read as |
 |---|---|
 | A string naming a resolver document | That document. A file is a resolver document when its `resolutionOrder` is an array |
-| A string naming any other file | One token file: the list form with one file |
+| A string naming any other file | One token file: the list form with one file. So a resolver document whose `resolutionOrder` is missing or misspelt gives a system with no tokens, and no error |
 | A list of locations | Token files, merged in the order given; the last wins |
 
 Token files are wrapped in memory in a resolver document with one set:
@@ -1338,7 +1342,8 @@ that both give one token path a `$value` collide. The standard allows it: the
 sources merge in array order and the last wins, and it still does. The report
 is advisory. It covers every set in `document.sets`, sets copied from other
 resolver documents included, every context of every modifier, and every inline
-set or modifier in `resolutionOrder`. It is never made across items of
+set or modifier in `resolutionOrder`. It does not cover `sources` or `contexts`
+written beside a `$ref`. It is never made across items of
 `resolutionOrder`, where a later item overriding an earlier one is the intent,
 nor between a set and a modifier context.
 
@@ -1404,15 +1409,15 @@ All are named exports supporting `instanceof` checks.
 | Class | Thrown by | Common causes |
 |---|---|---|
 | `InvalidTokenError` | `Collection.setToken`, `Collection.setGroupAttribute`, `Collection.getGroupAttribute`, the parts methods (`vocabularyAt()`, `partsOf()`, `partAt()`, `axesOf()`, `applies()`), `normalizeTokenValue()`, `DesignSystem.resolveValue()`, `resolveToken()`, the three builds of `Resolver`, `valueAt()`, `contextsOf()` | A path segment that is empty or starts with `$`, a path that would make one node both a token and a group, a document that holds such a node once its sources are merged, or a group attribute set on a token's path; a group attribute name without `$`; a value its type rejects, on load or once it resolves; an invalid parts vocabulary, a key that is a value of two axes, or a path nesting two parts of one axis. The `DesignToken` constructor itself never throws |
-| `PathNotFoundError` | `DesignSystem.resolveValue()`, `cssPropertyNameOf()` | Lookup path doesn't exist |
+| `PathNotFoundError` | `DesignSystem.resolveValue()`, `referencesOf()`, `cssPropertyNameOf()`, `valueAt()`, `contextsOf()`, `dependsOn()` | The path names no token; for `valueAt()`, also a token with no value under the input |
 | `UnresolvableReferenceError` | Resolution engine | A `{reference}` inside a `$value` names no token, names a group, or is malformed; or a `$value` or a member of one is a JSON Pointer `{ "$ref": … }` (W3C §7.1.2), which is not supported yet. Extends `PathNotFoundError`; carries `reference` (a `$ref`'s pointer), `tokenPath`, `collectionName`, `mode`, `reason` (`'not-found' \| 'group' \| 'no-value' \| 'malformed' \| 'unsupported'`) |
 | `InvalidInterpolationError` | Resolution engine | A non-scalar was interpolated into a string, or a colour that cannot be written, which an untyped token may hold: its space is not one lib knows, or its components are too few. Extends `InvalidTokenError`; carries `reference`, `tokenPath` |
-| `InvalidModeError` | Collection access | Specified mode doesn't exist |
+| `InvalidModeError` | Collection access, the `Collection` constructor | Specified mode doesn't exist; a collection declared with no modes, or with one mode twice |
 | `CollectionNotFoundError` | `DesignSystem` | A lookup path names no collection, and the system has more than one |
 | `CircularReferenceError` | Resolution engine | Token references create a cycle. From the engine, carries `reference`: the reference that closes the cycle, as written |
 | `ResolverValidationError` | `Resolver` constructor, `load()`, `getContextSelector()`, `getLightDark()` | Wrong `version`, invalid modifier structure, a set with no `sources` array, a modifier with no `contexts` object of such arrays, a source or an item of `resolutionOrder` that is not an object or whose `$ref` is not a string (`load()` throws it for these four), a name occurring twice in `resolutionOrder` (inline or by `$ref`; sets and modifiers share the namespace); a modifier's CSS spelling that is not a string, or an `atRule` that does not start with `@`; a `lightDark` that is malformed, names a non-context, sits on a modifier without exactly two contexts, or sits beside another spelling |
-| `InvalidInputError` | `Resolver.resolve()`, `valueAt()` | Unknown modifier key, non-string value, missing required selection |
-| `InvalidReferenceError` | `Resolver.resolve()`, `load()`, `contextsOf()` | Unresolvable `$ref`, pointer to `#/resolutionOrder/…`, pointer that goes on past the name of a set or modifier (`#/sets/base/sources/0`), modifier referencing modifier, a set whose sources refer back to it (the message gives the cycle); a file `load` cannot read or parse; a generated chain path that collides with a token |
+| `InvalidInputError` | `Resolver.resolve()`, `getModeName()`, `valueAt()`, the builds that take an input or a combination | Unknown modifier key, any key when the document has no modifiers, unknown context, non-string value, missing required selection |
+| `InvalidReferenceError` | `Resolver.resolve()`, the builds, `load()`, `contextsOf()`, `dependsOn()`, `valueAt()`, `Collection.check()` | Unresolvable `$ref`, a `$ref` that does not start with `#/`, pointer to `#/resolutionOrder/…`, pointer that goes on past the name of a set or modifier (`#/sets/base/sources/0`), modifier referencing modifier, a set whose sources refer back to it (the message gives the cycle); a file `load` cannot read or parse; a generated chain path that collides with a token |
 
 ---
 
@@ -1834,3 +1839,10 @@ answered a question no consumer asked, or answered one the core answers another 
 | `isReferenceObject()` | `holdsReference()` |
 | `isGradientStopsValue()`, `parseAngleToDegrees()` | `normalizeGradient()` |
 | `ResolverModifierDef` | `ResolverModifier`, the same type |
+
+---
+
+## Documents that no longer load
+
+Version 0.3.0 refuses some documents that 0.2.2 loaded. The list, and the values that changed without an error, are in
+[decisions.md](./decisions.md#fixed-what-the-review-of-december-2026-found-in-the-core-23-december-2026).
