@@ -67,9 +67,7 @@ export class DesignSystem {
     // references. Two resolver documents with no `name` both default to
     // 'resolved', which makes this easy to hit by accident.
     if (this.collections.has(collection.name)) {
-      throw new Error(
-        `Collection '${collection.name}' is already registered. Give the new collection a different name.`,
-      );
+      throw new Error(`Collection '${collection.name}' is already registered. Give the new collection a different name.`);
     }
     this.collections.set(collection.name, collection);
   }
