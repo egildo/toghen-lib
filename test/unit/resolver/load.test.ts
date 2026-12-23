@@ -293,6 +293,17 @@ describe('load follows other resolver documents', () => {
     assert.ok(refs.length > 0 && refs.every((ref) => ref.startsWith('"$ref":"#')), refs.join(' '));
   });
 
+  it('copies a set called __proto__', async () => {
+    const fs = files({
+      'a.json':
+        '{ "version": "2025-11-01", "sets": { "__proto__": { "sources": [{ "$ref": "t.json" }] } }, "resolutionOrder": [{ "$ref": "#/sets/__proto__" }] }',
+      't.json': { gap: { $type: 'dimension', $value: { value: 1, unit: 'px' } } },
+    });
+    const { document } = await load('a.json', fs);
+    assert.deepEqual(Object.keys(document.sets!), ['__proto__']);
+    assert.deepEqual(new Resolver(document).valueAt('gap'), { value: 1, unit: 'px' });
+  });
+
   it('copies a set reached twice once, and reads each file once', async () => {
     const fs = files({
       ...SHARED,

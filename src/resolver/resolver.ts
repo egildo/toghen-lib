@@ -417,7 +417,7 @@ export class Resolver {
     });
 
     const contextsOf = (input: ResolverInput): Record<string, string> => {
-      const contexts: Record<string, string> = {};
+      const contexts: Record<string, string> = Object.create(null); // written by a modifier's name, which may be `__proto__`
       const chosen = this.spelled(input);
       for (const [modifierName, modifier] of this.collectEffectiveModifiers()) {
         const context = chosen[modifierName] ?? modifier.default;
@@ -618,16 +618,14 @@ export class Resolver {
 
     const walk = (index: number, current: ResolverInput): void => {
       if (index >= modifiers.length) {
-        permutations.push({ ...current });
+        permutations.push(current);
         return;
       }
 
       const [modifierName, modifier] = modifiers[index];
       for (const contextName of Object.keys(modifier.contexts)) {
-        current[modifierName] = contextName;
-        walk(index + 1, current);
+        walk(index + 1, { ...current, [modifierName]: contextName });
       }
-      delete current[modifierName];
     };
 
     walk(0, {});

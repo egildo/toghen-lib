@@ -1268,6 +1268,28 @@ describe('Resolver — __proto__, constructor and valueOf are ordinary names in 
     });
     assert.deepEqual(other.valueAt('gap', { m: '__proto__' }), px(2));
   });
+
+  it('answers alike for a modifier named __proto__ in every build, alone and through load()', async () => {
+    const text = JSON.stringify({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(1) } }] } },
+      modifiers: { '~proto~': { default: 'a', contexts: { a: [], '~proto~': [{ gap: { $value: px(2) } }] } } },
+      resolutionOrder: [{ $ref: '#/sets/s' }, { $ref: '#/modifiers/~proto~' }],
+    }).replaceAll('~proto~', '__proto__');
+    const { document } = await load('ds.resolver.json', { read: async () => text });
+
+    for (const resolver of [new Resolver(JSON.parse(text)), new Resolver(document)]) {
+      const chosen = { ['__proto__']: '__proto__' };
+      assert.deepEqual(resolver.getPermutations(), [{ ['__proto__']: 'a' }, chosen]);
+      assert.deepEqual(resolver.valueAt('gap', chosen), px(2));
+      for (const system of [resolver.resolveAllToDesignSystem(), resolver.resolveContextsToDesignSystem()]) {
+        assert.deepEqual(system.getCollection('ds')!.getModes(), ['a', '__proto__']);
+        assert.deepEqual(system.resolveValue('ds.gap'), px(1));
+        assert.deepEqual(system.resolveValue('ds.gap', '__proto__=__proto__'), px(2));
+      }
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

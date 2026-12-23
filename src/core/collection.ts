@@ -344,7 +344,7 @@ export class Collection {
     const lower = (s: string) => s.toLowerCase();
     const known = new Map(modifiers.map((m) => [lower(m.name), { name: m.name, contexts: new Map(m.contexts.map((c) => [lower(c), c])) }]));
 
-    const wanted: Record<string, string> = {};
+    const wanted: Record<string, string> = Object.create(null); // written by a modifier's name, which may be `__proto__`
     for (const m of modifiers) if (m.default !== undefined) wanted[m.name] = m.default;
     // A name may hold a space or an '=', so a pair begins only at a declared modifier's name, the longest there, and
     // its context ends where the next pair begins.

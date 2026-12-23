@@ -157,7 +157,9 @@ export async function load(given: string | string[], { read, name, overrides }: 
     if (item === undefined) throw new InvalidReferenceError(`${where}: "${location}" has no ${kind.slice(0, -1)} "${name}".`);
 
     stack.push(key);
-    document[kind]![local] = await inlineIn(kind, item, location, `${kind.slice(0, -1)} "${name}" in "${location}"`);
+    const value = await inlineIn(kind, item, location, `${kind.slice(0, -1)} "${name}" in "${location}"`);
+    // Defined rather than assigned, so `__proto__` is a name like any other.
+    Object.defineProperty(document[kind], local, { value, enumerable: true, writable: true, configurable: true });
     if (kind === 'modifiers') modifierFrom.set(name, key);
     stack.pop();
     copied.add(key);
@@ -237,9 +239,9 @@ export async function load(given: string | string[], { read, name, overrides }: 
       return { ...item, sources: await inline(item.sources, at) };
     }
     validateContexts(what, item?.contexts);
-    const contexts: Record<string, TokenSource[]> = {};
-    for (const [context, sources] of Object.entries(item.contexts)) contexts[context] = await inline(sources as TokenSource[], at);
-    return { ...item, contexts };
+    const contexts: Array<[string, TokenSource[]]> = [];
+    for (const [context, sources] of Object.entries(item.contexts)) contexts.push([context, await inline(sources as TokenSource[], at)]);
+    return { ...item, contexts: Object.fromEntries(contexts) };
   };
 
   for (const name of Object.keys(root.sets ?? {})) await copy(entry, 'sets', name, `set "${name}" in "${entry}"`);
