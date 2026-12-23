@@ -99,7 +99,7 @@ export type ModifierContexts = Record<string, TokenSource[]>;
  * A named group of contexts that allows conditional token inclusion.
  *
  * A modifier MUST declare at least one context (0 contexts → error).
- * Having exactly one context is allowed but discouraged (equivalent to a set).
+ * With exactly one it is a set, and the resolver refuses it (ResolverValidationError).
  *
  * A modifier MAY reference a named {@link ResolverSet} inside a context, but
  * MUST NOT reference another modifier.

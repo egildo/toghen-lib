@@ -68,7 +68,7 @@ export class DesignSystem {
     // 'resolved', which makes this easy to hit by accident.
     if (this.collections.has(collection.name)) {
       throw new Error(
-        `Collection '${collection.name}' is already registered. Remove it first, or give the new collection a different name.`,
+        `Collection '${collection.name}' is already registered. Give the new collection a different name.`,
       );
     }
     this.collections.set(collection.name, collection);
