@@ -812,6 +812,78 @@ brace is text" (issue #129). Data files are JSON and component files KDL; both a
 - **Two rarer messages for a list still cite the wrapper:** a listed resolver document (`$ref "r.resolver.json" in "ds/ds.resolver.json" names a resolver document; point at one of its sets or modifiers.`), and a listed file that holds no group (`$ref "list.json" in "ds/ds.resolver.json" points to no group of tokens in "ds/list.json".`). Left as they are: they need words of their own, and nothing has met them.
 - **A mapped reference names its location twice**, list or not: `… (mapped to "ds/other.json"): "ds/other.json" could not be read.` Left as it is.
 
+## Fixed: what the review of December 2026 found in the core (23 December 2026)
+
+**Status:** done, in 0.3.0.
+
+**Where it comes from.** A review of every package in December 2026. Each defect was reproduced before it was fixed, and each fix has a test that failed first. Three notes of 23 November 2026 under *Noticed, not fixed* are now fixed: the lookups that reached `Object.prototype`, a modifier name with `~` or `/` in a pointer, and `getNodeKind('tok.$value')`.
+
+**Fixed, in resolver documents:**
+
+- **A name is read from a pointer in one place**, `pointerKey()`. A modifier called `color/scheme`, named by `#/modifiers/color~1scheme`, gave its default's value for every context, without an error. A segment is read as written first, and percent-decoded only when that names nothing: a pointer in a URI fragment may be encoded, and a set may be called `50%`.
+- **A pointer that goes on past the name of a set or modifier** (`#/sets/base/sources/0`) is an `InvalidReferenceError` that names it. It gave a raw TypeError.
+- **A set without `sources` and a modifier without `contexts` are refused**, by `load` and by `Resolver`, with `ResolverValidationError`. The standard says MUST for both. A misspelt `sources` gave a system with its tokens missing and no error. The rule holds for a set nothing names, and for one whose `sources` stand only beside its `$ref`. `sources: []` stays legal.
+- **A token that is also a group with a token in it is refused** when a design system is built (DTCG §5.2). The inner token was lost without a word. A key beside `$value` that holds no token is let be.
+- **`valueAt()` refuses such a token too**, when it is the token asked or one it references, and only where both are tokens under the input. It still answers for the rest of the document. `resolve()` returns the merge as it is, and `contextsOf()` and `dependsOn()` still answer.
+- **`load` follows the files named beside a `$ref`**, in `sources` or `contexts`, relative to the document that holds the `$ref`.
+- **`sources` beside a `$ref` to a set may name that set**, which extends it. It was refused as a cycle. A set that holds a `$ref` to itself stays refused whatever is written beside it, since the standard forbids a reference to a parent node.
+- **`load` reads its own bundle again.** A reference is cut at its first `#` only, since a set copied from another document has one in its name.
+- **A set, a modifier or a context may be called `__proto__`**, through `load` and in every build. `load` lost it, and the two builds with a mode per context refused a modifier of that name.
+- **`valueAt()` writes nothing into what every object has.** A token under a group called `constructor` was written on the `Object` function for the whole process, and then not found.
+- **An input that names a modifier is refused when the document has none**, as it is when the document has others.
+
+**Fixed, in values and paths:**
+
+- **`color-mix()` treats a hue as CSS does**: it is mixed without the alpha, and a grey written in another space gives none. Grey is judged in oklab for every space, because near white a conversion's noise gives an hsl saturation of any size. The values were compared with Chromium's.
+- **A quote in a font family opens only at the start of a name**, and one that is not closed is an error.
+- **The `hex` of a structured colour must be six digits.** The eight-digit `hex` that `transparent` needs is still let through.
+- **A referenced token's type is found by the token's own precedence**, its group's `$type` included.
+- **A string that holds a colour which cannot be written names its token**, so `check()` lists the rest. Before, `check()` threw.
+- **The core's tables are asked for their own names only**, and a member called `hasOwnProperty` or `__proto__` is kept in a value and in `$extensions`.
+- **A context may hold a space or an equals sign in a mode name.** A pair begins only at a declared modifier's name, the longest that fits there, and its context ends where the next pair begins. What follows a line break is part of the context, so a misspelt pair there is refused and never dropped.
+- **`setGroupAttribute()` refuses the paths `setToken()` refuses**, and `getNodeKind()` finds no node inside a token.
+
+**Documents that loaded in 0.2.2 and are refused now:**
+
+| Document | Error |
+|---|---|
+| A set with no `sources`, even one nothing names | `ResolverValidationError` |
+| A set or modifier whose `sources` or `contexts` stand only beside its `$ref`. Give the set `sources: []`, or the modifier its contexts | `ResolverValidationError` |
+| A source that is a string (`"sources": ["a.json"]`), where a `$ref` was meant | `ResolverValidationError` |
+| A pointer to an object inside a set (`#/sets/base/inner`, `#/sets/base/sources`) with `sources` of its own or beside it, which worked by accident | `InvalidReferenceError` |
+| A token inside a token, `{ "a": { "$value": …, "b": { "$value": … } } }`. The builds with a mode per context also refuse a document where one context alone makes the clash | `InvalidTokenError` |
+| A structured colour whose `hex` is not `#` and six digits, such as `#fff` | `InvalidTokenError` |
+| A font family with an open quote, `"'70s Retro"` or `"Inter, 'Helvetica"`. Write the first as an array, `["'70s Retro"]`, or quote it whole, `"\"'70s Retro\", serif"` | `InvalidTokenError` |
+| A group with no tokens, an attribute, and a name no token could have, such as `a{b` or `a.` | `InvalidTokenError` |
+| A `fontWeight`, or a modifier's `default`, that is a name every JavaScript object has, such as `constructor` | `InvalidTokenError`, `ResolverValidationError` |
+
+Two more are refused when they are read, not when they load:
+
+- A token that gains a type through a reference, and whose value that type refuses, throws `InvalidTokenError`.
+- `resolve()`, `valueAt()` and `getModeName()` throw `InvalidInputError` for a key when the document has no modifiers.
+
+**Values that changed without an error:**
+
+- A token that gains a type through a reference comes back in the stored shape: `#aa0000` is a structured colour.
+- `"O'Neil Sans, serif"` is a list of two families, where it was one name.
+- The hue of a `color-mix()` changes where the two colours differ in alpha, or where one is a grey.
+- A modifier named by an escaped pointer gives the context asked for, where it gave the default's value.
+- `getNodeKind()` answers `'missing'` for `tok.$value` and `group.$type`, where it could answer `'group'`.
+
+**What the build found:**
+
+- The check of a modifier's `default` also reached `Object.prototype`. The review did not list it; it is fixed with the others.
+- `contextsOf()` and `dependsOn()` gave a raw TypeError for a `$ref` to a modifier that does not exist. They now give the error `resolve()` gives.
+- 746 tests, where there were 680. The suites of postcss, query and figma pass against this build.
+
+**Left for a ruling:** a dot in a collection or token name, the `$type` of a group taken by a fragment, a missing or misspelt `resolutionOrder`, the `$extends`, `$root` and `$ref` forms of the format, a context named `default`, names that differ only in case, what `check()` says of a value its type refuses, and whether a context replaces a value whole. They are questions 1 to 8 of house's `.reference/plans/workspace/plan-2026-12-23-rulings.md`. What the code does today is under *Known limitations* in the [specs](./specs.md#known-limitations).
+
+**Noticed, not fixed:**
+
+- **Three `color-mix()` cases differ from Chromium.** A hue written `none` in another space: `color-mix(in lch, oklch(0.5 0.1 none), blue)` has a hue of 331.04, where Chromium gives 301.37. `longer hue` between two equal hues, or between a grey and a colour. And an exact grey from another space in hsl or hwb, where Chromium takes a hue from rounding noise: of 1,500 random mixes 54 differ, where 321 did before.
+- Collisions inside `sources` written beside a `$ref` are not reported.
+- Where one context has a token at `a` and another a token at `a.b`, `valueAt()` of a token that references `{a.b}` finds none, though `resolveToDesignSystem()` for that input does. The builds that keep every mode refuse such a document.
+
 ## Open questions
 
 ### From computing values (24 October 2026)
