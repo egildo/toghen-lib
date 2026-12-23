@@ -1381,6 +1381,42 @@ describe('Resolver — a set whose sources refer back to it', () => {
     assert.throws(() => new Resolver(around).contextsOf('gap'), InvalidReferenceError);
   });
 
+  it('reads the set itself from the sources that replace its own beside a $ref, which is no cycle', async () => {
+    const own = { gap: GAP, pad: GAP };
+    const over = { gap: { $type: 'dimension', $value: px(8) } };
+    const extended = { $ref: '#/sets/a', sources: [{ $ref: '#/sets/a' }, over] };
+    const doc = (sources: unknown[], order: unknown) =>
+      ({ version: '2025-11-01', sets: { a: { sources: [own] }, b: { sources } }, resolutionOrder: [order] }) as ResolverDocument;
+
+    for (const named of [doc([], extended), doc([extended], { $ref: '#/sets/b' })]) {
+      const { document } = await load('ds.resolver.json', { read: async () => JSON.stringify(named) });
+      for (const resolver of [new Resolver(named), new Resolver(document)]) {
+        assert.deepEqual(resolver.resolve().gap.$value, px(8));
+        assert.deepEqual(resolver.resolve().pad.$value, px(4));
+        assert.deepEqual(resolver.valueAt('gap'), px(8));
+      }
+    }
+
+    const files: Record<string, unknown> = {
+      'ds.resolver.json': doc([], { $ref: '#/sets/a', sources: [{ $ref: '#/sets/a' }, { $ref: 'over.json' }] }),
+      'over.json': over,
+    };
+    const { document } = await load('ds.resolver.json', { read: async (location) => JSON.stringify(files[location]) });
+    assert.deepEqual(new Resolver(document).resolve().gap.$value, px(8));
+  });
+
+  it('refuses a set that holds a $ref to itself, whatever is written beside it', () => {
+    const parent = { sources: [{ $ref: '#/sets/a', sources: [{ gap: GAP }] }] };
+    const around = { sources: [{ $ref: '#/sets/a', sources: [{ $ref: '#/sets/b' }] }] };
+    for (const sets of [{ a: parent }, { a: { sources: [] }, b: around }]) {
+      const doc = { version: '2025-11-01', sets, resolutionOrder: [{ $ref: `#/sets/${Object.keys(sets).pop()}` }] };
+      assert.throws(() => new Resolver(doc as unknown as ResolverDocument).resolve(), {
+        name: 'InvalidReferenceError',
+        message: /closes a cycle/,
+      });
+    }
+  });
+
   it('still reads a set that two sources name, which is no cycle', () => {
     const resolver = new Resolver({
       version: '2025-11-01',

@@ -914,7 +914,7 @@ export class Resolver {
 
     // Determine whether the target is a set or modifier by path
     if (pointer.startsWith('#/sets/')) {
-      return this.flattenSet(target as ResolverSet & { name?: string }, [pointer]);
+      return this.flattenSet(target as ResolverSet & { name?: string }, 'sources' in overrides ? [] : [pointer]);
     }
 
     if (pointer.startsWith('#/modifiers/')) {
@@ -935,7 +935,8 @@ export class Resolver {
    * token structure.
    *
    * @param via - The pointers of the sets being flattened, outermost first, so a set that refers back to one of
-   *   them is a cycle (Resolver §4.2: reference objects MUST NOT be circular)
+   *   them is a cycle (Resolver §4.2: reference objects MUST NOT be circular). A set whose `sources` are replaced
+   *   beside the `$ref` is not one of them: its own are not being read, so what replaces them may name it
    */
   private flattenSet(set: ResolverSet & { name?: string }, via: string[] = []): Record<string, any> {
     let result: Record<string, any> = {};
@@ -1038,7 +1039,7 @@ export class Resolver {
     }
 
     // Recursively flatten the referenced set
-    return this.flattenSet(target as ResolverSet, [...via, pointer]);
+    return this.flattenSet(target as ResolverSet, 'sources' in overrides ? via : [...via, pointer]);
   }
 
   // -------------------------------------------------------------------------
