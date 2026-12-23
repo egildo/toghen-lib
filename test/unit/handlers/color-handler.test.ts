@@ -72,6 +72,25 @@ test('Color Handler Unit Tests', async (t) => {
   });
 });
 
+test('The hex of a structured colour', async (t) => {
+  const blue = { colorSpace: 'srgb', components: [0.1, 0.4, 0.9] };
+
+  await t.test('may be left out, or be six hex digits in either case', () => {
+    for (const hex of [undefined, '#1a66e6', '#1A66E6']) {
+      const value = hex === undefined ? blue : { ...blue, hex };
+      assert.deepStrictEqual(colorHandler.normalize!(value, 'ds.t'), value);
+    }
+  });
+
+  await t.test('is refused in any other shape, naming the token', () => {
+    for (const hex of ['#zzz', '#fff', '1a66e6', '#1a66e6f', '', 5, null]) {
+      assert.throws(() => colorHandler.normalize!({ ...blue, hex }, 'ds.t'), {
+        message: `Token "ds.t": hex must be '#' and six hex digits, got ${JSON.stringify(hex)}.`,
+      });
+    }
+  });
+});
+
 test('Colour keywords', async (t) => {
   await t.test('transparent normalises to black at alpha 0 and validates', () => {
     const value = colorHandler.normalize!('transparent', 'ds.t');
