@@ -1560,7 +1560,7 @@ The value of a `letterSpacing` token, a token that is only ever a letter spacing
 
 `hex` is the W3C fallback, `#rrggbb`. Lib sets it when a colour was written as a hex string or a named colour,
 which are sRGB hex in CSS, and for nothing else; `transparent` carries `#00000000`. A structured colour's own `hex` is
-kept as written, and one that is not `#` and six digits (`#fff`) is refused. Any other colour string is stored
+kept as written, and one that is not `#` and six digits, or eight as that of `transparent`, is refused (`#fff`). Any other colour string is stored
 in its own space with no `hex`: `'oklch(0.7 0.1 200)'` is `{ colorSpace: 'oklch', components: [0.7, 0.1, 200] }`,
 and `color-mix(in oklch, …)` is an `oklch` colour. A computed hue lies in [0, 360), and alpha is omitted at 1.
 
