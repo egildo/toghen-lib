@@ -840,7 +840,7 @@ new Resolver(document: ResolverDocument)
 - A `TokenSource` is an inline token tree or a `ReferenceObject`, `{ "$ref": "…" }`.
 - A `ResolutionOrderItem` is a `ReferenceObject` naming `#/sets/<name>` or `#/modifiers/<name>`, or an `InlineSet` / `InlineModifier`, `{ name, type: 'set' | 'modifier', sources | contexts }`.
 - `Resolver` follows same-document pointers only (RFC 6901: `~1` is `/`, `~0` is `~`). A name is looked up as written, then percent-decoded, so `#/sets/my%20set` names the set `my set` and `#/sets/50%` the set `50%`. A pointer to a file is inlined first by [`load`](#loadentry-options-promiseloadresult).
-- Keys beside a `$ref` override what it names, shallowly: an object or array given there replaces the one it names whole. A modifier's `default` or `contexts` given beside its `$ref` in `resolutionOrder` is its default and its contexts in every answer: `resolve()`, `getModifiers()`, `getPermutations()`, mode names, the builds and the per-modifier queries.
+- Keys beside a `$ref` override what it names, shallowly: an object or array given there replaces the one it names whole. A modifier's `default` or `contexts` given beside its `$ref` in `resolutionOrder` is its default and its contexts in every answer: `resolve()`, `getModifiers()`, `getPermutations()`, mode names, the builds and the per-modifier queries. The set or modifier still declares its own `sources` or `contexts`. `sources` and `contexts` given there may name files, which `load` follows relative to the file the `$ref` is written in.
 - `ResolverModifierDef` is an alias of `ResolverModifier`.
 
 A `ResolverInput` is `Record<string, string>`: a modifier name to a context name, matched regardless of case. It is what `resolve()`, `resolveToDesignSystem()`, `getModeName()` and the query methods that take an input take.
@@ -1385,6 +1385,10 @@ const { collisions } = await load('ds.resolver.json', { read });
 - token files share no folder, or share only the root, and `options.name` is not given. The message says to give `name`;
 - a value of the overrides map is not a string.
 
+It throws `ResolverValidationError`, naming the set, or the modifier and the context, when a set has no `sources`
+array, a modifier has no `contexts` object, a context is not an array, or a source or an item of `resolutionOrder`
+is not an object or has a `$ref` that is not a string. `Resolver` refuses the same shapes on its own.
+
 A mapped reference passes every check a written one does, and `Resolver` still
 checks any same-document pointer the map produces. A cycle made through the map
 is a cycle. When the map sent a reference elsewhere, the message also names the
@@ -1406,7 +1410,7 @@ All are named exports supporting `instanceof` checks.
 | `InvalidModeError` | Collection access | Specified mode doesn't exist |
 | `CollectionNotFoundError` | `DesignSystem` | A lookup path names no collection, and the system has more than one |
 | `CircularReferenceError` | Resolution engine | Token references create a cycle. From the engine, carries `reference`: the reference that closes the cycle, as written |
-| `ResolverValidationError` | `Resolver` constructor, `getContextSelector()`, `getLightDark()` | Wrong `version`, invalid modifier structure, a name occurring twice in `resolutionOrder` (inline or by `$ref`; sets and modifiers share the namespace); a modifier's CSS spelling that is not a string, or an `atRule` that does not start with `@`; a `lightDark` that is malformed, names a non-context, sits on a modifier without exactly two contexts, or sits beside another spelling |
+| `ResolverValidationError` | `Resolver` constructor, `load()`, `getContextSelector()`, `getLightDark()` | Wrong `version`, invalid modifier structure, a set with no `sources` array, a modifier with no `contexts` object of such arrays, a source or an item of `resolutionOrder` that is not an object or whose `$ref` is not a string (`load()` throws it for these four), a name occurring twice in `resolutionOrder` (inline or by `$ref`; sets and modifiers share the namespace); a modifier's CSS spelling that is not a string, or an `atRule` that does not start with `@`; a `lightDark` that is malformed, names a non-context, sits on a modifier without exactly two contexts, or sits beside another spelling |
 | `InvalidInputError` | `Resolver.resolve()`, `valueAt()` | Unknown modifier key, non-string value, missing required selection |
 | `InvalidReferenceError` | `Resolver.resolve()`, `load()`, `contextsOf()` | Unresolvable `$ref`, pointer to `#/resolutionOrder/…`, modifier referencing modifier, a set whose sources refer back to it (the message gives the cycle); a file `load` cannot read or parse; a generated chain path that collides with a token |
 

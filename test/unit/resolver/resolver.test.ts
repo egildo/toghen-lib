@@ -12,6 +12,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Resolver } from '../../../src/resolver/resolver.js';
+import { load } from '../../../src/resolver/load.js';
 import { ResolverValidationError, InvalidInputError, InvalidReferenceError } from '../../../src/resolver/errors.js';
 import type { ResolverDocument } from '../../../src/resolver/types.js';
 
@@ -1008,6 +1009,69 @@ describe('Resolver — overrides beside a $ref, honoured everywhere resolve() ho
 
   it('refuses a default given beside the $ref that names no context', () => {
     assert.throws(() => new Resolver(doc({ default: 'dusk' })), ResolverValidationError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sources and contexts of the wrong shape (Resolver §4.1: a set MUST contain sources, a modifier MUST declare contexts)
+// ---------------------------------------------------------------------------
+
+describe('Resolver — sources and contexts of the wrong shape', () => {
+  const GAP = { gap: { $type: 'dimension', $value: px(4) } };
+  const set = (base: unknown) => ({ version: '2025-11-01', sets: { base }, resolutionOrder: [{ $ref: '#/sets/base' }] });
+  const modifier = (theme: unknown) => ({ version: '2025-11-01', modifiers: { theme }, resolutionOrder: [{ $ref: '#/modifiers/theme' }] });
+  const order = (item: unknown) => ({ ...set({ sources: [GAP] }), resolutionOrder: [item] });
+
+  const SHAPES: Array<[what: string, doc: unknown, message: RegExp]> = [
+    ['a set with its sources misspelt', set({ source: [GAP] }), /The "sources" of set "base".* must be an array/],
+    ['a set whose sources are an object', set({ sources: GAP }), /The "sources" of set "base".* must be an array/],
+    ['a set that is null', set(null), /The "sources" of set "base".* must be an array/],
+    ['a set nothing names', { ...order({ $ref: '#/sets/base' }), sets: { base: { sources: [GAP] }, spare: {} } }, /set "spare"/],
+    [
+      'a set given its sources only beside its $ref',
+      { ...order({ $ref: '#/sets/base', sources: [GAP] }), sets: { base: {} } },
+      /set "base"/,
+    ],
+    ['a source that is null', set({ sources: [null] }), /The "sources" of set "base".* must hold objects only, got null/],
+    ['a source that is a file name', set({ sources: ['a.json'] }), /must hold objects only, got "a\.json"/],
+    ['a source whose $ref is a number', set({ sources: [{ $ref: 5 }] }), /set "base".* must give a \$ref as a string, got 5/],
+    [
+      'sources beside a $ref that are no array',
+      order({ $ref: '#/sets/base', sources: GAP }),
+      /The "sources" of \$ref "#\/sets\/base".* must be an array/,
+    ],
+    ['an inline set with no sources', order({ type: 'set', name: 'extra' }), /The "sources" of set "extra".* must be an array/],
+    ['a modifier with no contexts', modifier({ default: 'a' }), /The "contexts" of modifier "theme".* must be an object/],
+    ['a modifier that is null', modifier(null), /The "contexts" of modifier "theme".* must be an object/],
+    ['a context that is one source', modifier({ contexts: { a: GAP, b: [] } }), /Context "a" of modifier "theme".* must be an array/],
+    ['a context that is null', modifier({ contexts: { a: [], b: null } }), /Context "b" of modifier "theme".* must be an array/],
+    ['an inline modifier with no contexts', order({ type: 'modifier', name: 'm' }), /The "contexts" of modifier "m".* must be an object/],
+    ['an item of resolutionOrder that is null', order(null), /"resolutionOrder".* must hold objects only, got null/],
+    ['an item of resolutionOrder whose $ref is a number', order({ $ref: 5 }), /"resolutionOrder".* must give a \$ref as a string, got 5/],
+  ];
+
+  for (const [what, doc, message] of SHAPES) {
+    it(`refuses ${what}, alone and through load()`, async () => {
+      assert.throws(() => new Resolver(doc as ResolverDocument), { name: 'ResolverValidationError', message });
+      await assert.rejects(load('ds.resolver.json', { read: async () => JSON.stringify(doc) }), {
+        name: 'ResolverValidationError',
+        message,
+      });
+    });
+  }
+
+  it('takes a set and a context with no source', async () => {
+    const doc = { ...modifier({ default: 'a', contexts: { a: [], b: [] } }), sets: { base: { sources: [] } } } as ResolverDocument;
+    assert.deepEqual(new Resolver(doc).resolve(), {});
+    const { document } = await load('ds.resolver.json', { read: async () => JSON.stringify(doc) });
+    assert.deepEqual(new Resolver(document).resolve(), {});
+  });
+
+  it('refuses a $ref to a modifier there is none of in every answer', () => {
+    const resolver = new Resolver(order({ $ref: '#/modifiers/nope' }) as ResolverDocument);
+    for (const ask of [() => resolver.resolve(), () => resolver.contextsOf('gap'), () => resolver.dependsOn('gap')]) {
+      assert.throws(ask, { name: 'InvalidReferenceError', message: '$ref "#/modifiers/nope" could not be resolved within the document.' });
+    }
   });
 });
 

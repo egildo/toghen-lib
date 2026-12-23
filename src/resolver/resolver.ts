@@ -82,6 +82,39 @@ export function resolveJsonPointer(doc: Record<string, any>, pointer: string): a
 }
 
 /**
+ * Refuses a list of token sources, or `resolutionOrder`, that is not an array of objects whose `$ref` is a string.
+ * `what` names the list in the message. `load` asks it of a file before it follows the references there.
+ *
+ * @internal
+ */
+export function validateSources(what: string, sources: unknown): void {
+  if (!Array.isArray(sources)) throw new ResolverValidationError(`${what} must be an array.`);
+  for (const source of sources) {
+    if (typeof source !== 'object' || source === null || Array.isArray(source)) {
+      throw new ResolverValidationError(`${what} must hold objects only, got ${JSON.stringify(source)}.`);
+    }
+    if (!isReferenceObject(source)) continue;
+    if (typeof source.$ref !== 'string') {
+      throw new ResolverValidationError(`${what} must give a $ref as a string, got ${JSON.stringify(source.$ref)}.`);
+    }
+    // Beside a pointer to a set, `sources` replaces that set's.
+    if (source.$ref.startsWith('#/sets/') && 'sources' in source) validateSources(`The "sources" of $ref "${source.$ref}"`, source.sources);
+  }
+}
+
+/**
+ * Refuses the `contexts` of `modifier` unless they are an object of such lists.
+ *
+ * @internal
+ */
+export function validateContexts(modifier: string, contexts: unknown): void {
+  if (typeof contexts !== 'object' || contexts === null || Array.isArray(contexts)) {
+    throw new ResolverValidationError(`The "contexts" of ${modifier} must be an object.`);
+  }
+  for (const [context, sources] of Object.entries(contexts)) validateSources(`Context "${context}" of ${modifier}`, sources);
+}
+
+/**
  * Performs a shallow merge of `override` on top of `base`.
  * Arrays and nested objects are NOT deep-merged — the override wins wholesale
  * (per the spec: "tools MUST flatten these shallowly").
@@ -200,6 +233,7 @@ export class Resolver {
    *   - `version` is missing or not `"2025-11-01"`
    *   - An inline `resolutionOrder` item lacks `name` or `type`
    *   - `name` values are duplicated within `resolutionOrder`
+   *   - A set has no `sources`, or a modifier no `contexts`, of the right shape
    *   - A modifier has zero contexts
    *   - A modifier's `default` does not exist in its `contexts`
    */
@@ -616,9 +650,10 @@ export class Resolver {
       const name = ref
         ? pointerKey(ref.split('/')[2] ?? '', isModifier ? this.doc.modifiers : this.doc.sets)
         : (item as InlineSet | InlineModifier).name!;
-      if (!isModifier) return { kind: 'set', name, struct: this.resolveOrderItem(item, {}) ?? {} };
+      const mod = isModifier && modifiers.get(name);
+      // A pointer to a modifier there is none of is refused here too.
+      if (!mod) return { kind: 'set', name, struct: this.resolveOrderItem(item, {}) ?? {} };
       const contexts: Record<string, Record<string, any>> = Object.create(null);
-      const mod = modifiers.get(name)!;
       for (const c of Object.keys(mod.contexts)) contexts[c] = this.resolveOrderItem(item, { [name]: c.toLowerCase() }) ?? {};
       const fallback = Object.keys(mod.contexts).find((c) => c.toLowerCase() === mod.default?.toLowerCase());
       return { kind: 'modifier', name, contexts, default: fallback };
@@ -1082,6 +1117,12 @@ export class Resolver {
       throw new ResolverValidationError('Resolver document must declare a "resolutionOrder" array.');
     }
 
+    validateSources('The "resolutionOrder"', this.doc.resolutionOrder);
+
+    // A set MUST contain sources and a modifier MUST declare contexts, whatever a $ref to it overrides
+    for (const [name, set] of Object.entries(this.doc.sets ?? {})) validateSources(`The "sources" of set "${name}"`, set?.sources);
+    for (const [name, modifier] of Object.entries(this.doc.modifiers ?? {})) validateContexts(`modifier "${name}"`, modifier?.contexts);
+
     // Validate modifiers, with the overrides beside the $ref that names each
     const effective = this.collectEffectiveModifiers();
     for (const name of Object.keys(this.doc.modifiers ?? {})) {
@@ -1093,6 +1134,7 @@ export class Resolver {
   }
 
   private validateModifier(name: string, modifier: ResolverModifier): void {
+    validateContexts(`modifier "${name}"`, modifier.contexts);
     const contextCount = Object.keys(modifier.contexts).length;
 
     if (contextCount === 0) {
@@ -1149,9 +1191,10 @@ export class Resolver {
       }
       seenNames.add(typed.name);
 
-      // If inline modifier, validate it too
       if (typed.type === 'modifier') {
         this.validateModifier(typed.name, typed as InlineModifier);
+      } else {
+        validateSources(`The "sources" of set "${typed.name}"`, (typed as InlineSet).sources);
       }
     }
   }

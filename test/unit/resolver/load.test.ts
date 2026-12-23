@@ -157,6 +157,57 @@ describe('load', () => {
     assert.equal(system.resolveValue('ds.a', 'my mod=y'), 3);
   });
 
+  it('follows the file references of what overrides a set or a modifier beside its $ref', async () => {
+    const one = (value: number) => ({ a: { $type: 'number', $value: value } });
+    const { read, asked } = files({
+      'ds.resolver.json': {
+        version: '2025-11-01',
+        name: 'ds',
+        sets: {
+          base: { sources: [{ $ref: 'one.json' }] },
+          nested: { sources: [{ $ref: '#/sets/base', sources: [{ $ref: 'two.json' }] }] },
+        },
+        modifiers: { theme: { default: 'x', contexts: { x: [], y: [] } } },
+        resolutionOrder: [
+          { $ref: '#/sets/nested' },
+          { $ref: 'lib/shared.resolver.json#/sets/base', sources: [{ $ref: 'three.json' }] },
+          { $ref: '#/modifiers/theme', contexts: { x: [], y: [{ $ref: 'four.json' }] } },
+        ],
+      },
+      'one.json': one(1),
+      'two.json': { ...one(2), b: { $type: 'number', $value: 2 } },
+      'three.json': one(3),
+      'four.json': one(4),
+      'lib/shared.resolver.json': { version: '2025-11-01', sets: { base: { sources: [] } }, resolutionOrder: [] },
+    });
+    const { document, origins, reads } = await load('ds.resolver.json', { read });
+    const system = new Resolver(document).resolveAllToDesignSystem();
+    assert.equal(system.resolveValue('ds.b'), 2);
+    assert.equal(system.resolveValue('ds.a', 'x'), 3);
+    assert.equal(system.resolveValue('ds.a', 'y'), 4);
+    assert.deepEqual(origins.get('a'), ['one.json', 'two.json', 'three.json', 'four.json']);
+    assert.deepEqual(
+      reads.map(({ ref, holder }) => [ref, holder]),
+      ['one.json', 'two.json', 'lib/shared.resolver.json#/sets/base', 'three.json', 'four.json'].map((ref) => [ref, 'ds.resolver.json']),
+    );
+    assert.equal(asked.length, 6);
+  });
+
+  it('takes a group called sources beside a $ref to a token file as tokens', async () => {
+    const group = { a: { $type: 'number', $value: 1 } };
+    const { read } = files({
+      'ds.resolver.json': {
+        version: '2025-11-01',
+        name: 'ds',
+        sets: { base: { sources: [{ $ref: 'p.json', sources: group }] } },
+        resolutionOrder: [{ $ref: '#/sets/base' }],
+      },
+      'p.json': {},
+    });
+    const { document } = await load('ds.resolver.json', { read });
+    assert.equal(new Resolver(document).resolveToDesignSystem().resolveValue('ds.sources.a'), 1);
+  });
+
   it('says which files define each token', async () => {
     const { origins } = await load('design/ui/card/card.resolver.json', files(LAYERS));
     assert.deepEqual(origins.get('card.background'), ['design/ui/card/card.tokens.json']);
