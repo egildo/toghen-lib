@@ -656,6 +656,43 @@ describe('Resolver — $ref resolution', () => {
   });
 });
 
+describe('Resolver — a node cannot be both a token and a group', () => {
+  const colour = (v: number) => ({ $type: 'color', $value: srgb(v, v, v) });
+  const doc = (...sources: Record<string, any>[]): ResolverDocument => ({
+    version: '2025-11-01',
+    name: 'ds',
+    sets: { base: { sources } },
+    resolutionOrder: [{ $ref: '#/sets/base' }],
+  });
+  const refusal = {
+    name: 'InvalidTokenError',
+    message: "Cannot add 'color.brand.hover': 'color.brand' is already a token, so it cannot also be a group.",
+  };
+
+  it('refuses a token with a token inside it, at any depth', () => {
+    const both = new Resolver(doc({ color: { brand: { ...colour(0), hover: colour(1) } } }));
+    assert.throws(() => both.resolveToDesignSystem(), refusal);
+    assert.throws(() => both.resolveAllToDesignSystem(), refusal);
+    assert.throws(
+      () => new Resolver(doc({ color: { brand: { ...colour(0), hover: { deep: colour(1) } } } })).resolveToDesignSystem(),
+      refusal,
+    );
+  });
+
+  it('refuses two sources that make one only once merged', () => {
+    const sources = [{ color: { brand: colour(0) } }, { color: { brand: { hover: colour(1) } } }];
+    assert.throws(() => new Resolver(doc(...sources)).resolveContextsToDesignSystem(), refusal);
+    assert.throws(() => new Resolver(doc(...sources.reverse())).resolveContextsToDesignSystem(), refusal);
+  });
+
+  it('loads a token with a key beside its $value that holds no token', () => {
+    const noted = { ...colour(0), comment: 'x', attributes: { category: 'brand', tags: ['a'] } };
+    const collection = new Resolver(doc({ color: { brand: noted } })).resolveToDesignSystem().getCollection('ds')!;
+    assert.deepEqual(collection.getAllPaths(), ['color.brand']);
+    assert.deepEqual(collection.getToken('color.brand')!.$value, srgb(0, 0, 0));
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 5. Alias preservation (tokens with $value references remain as-is)
 // ---------------------------------------------------------------------------

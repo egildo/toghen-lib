@@ -12,7 +12,7 @@
 
 import { DesignSystem } from '../core/design-system.js';
 import { Collection, type ModeModifier } from '../core/collection.js';
-import { DesignToken } from '../core/design-token.js';
+import { DesignToken, InvalidTokenError } from '../core/design-token.js';
 import {
   type ResolverDocument,
   type ResolverInput,
@@ -1004,6 +1004,13 @@ export class Resolver {
       const currentPath = [...pathParts, key];
 
       if (this.isDtcgToken(value)) {
+        // DTCG forbids a token that is also a group (§5.2). A key beside the $value that holds no token is let be.
+        const child = Object.keys(value).find((name) => !name.startsWith('$') && this.holdsToken(value[name]));
+        if (child !== undefined) {
+          const at = currentPath.join('.');
+          throw new InvalidTokenError(`Cannot add '${at}.${child}': '${at}' is already a token, so it cannot also be a group.`);
+        }
+
         // Leaf token — create a DesignToken and store it
         const token = new DesignToken(value.$value, value.$type ?? '', value.$description ?? '', value.$extensions ?? null);
         collection.setToken(currentPath.join('.'), token, mode);
@@ -1026,6 +1033,12 @@ export class Resolver {
    */
   private isDtcgToken(value: unknown): value is { $value: any; [k: string]: any } {
     return typeof value === 'object' && value !== null && !Array.isArray(value) && '$value' in value;
+  }
+
+  /** Whether a node is a token, or a group with one at some depth. */
+  private holdsToken(node: unknown): boolean {
+    if (typeof node !== 'object' || node === null || Array.isArray(node)) return false;
+    return this.isDtcgToken(node) || Object.entries(node).some(([key, child]) => !key.startsWith('$') && this.holdsToken(child));
   }
 
   // -------------------------------------------------------------------------
