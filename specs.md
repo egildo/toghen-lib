@@ -766,7 +766,7 @@ not later in an adapter.
 
 **A font family string with commas is a list.** The format says a `fontFamily` string is one family and an array is several. Authors write the CSS habit anyway, `"'Plex Sans', system-ui, sans-serif"`. Taken as one name, it reaches CSS as a single quoted family the browser cannot find. No real font name holds a comma, so splitting cannot misread one.
 
-The rule is one exported function, `fontFamilyNames(value): string[]`. A string is split at commas outside quotes; each part is trimmed, and one pair of matching surrounding quotes, single or double, removed. An array is returned as it is. A string with no comma outside quotes is a one-name list. An empty part (`"Inter,"`, `", serif"`) is an error naming the value.
+The rule is one exported function, `fontFamilyNames(value): string[]`. A string is split at commas outside quotes; each part is trimmed, and one pair of matching surrounding quotes, single or double, removed. A quote opens only at the start of a name, as in CSS, so an apostrophe inside one (`O'Reilly Sans, serif`) hides no comma. An array is returned as it is. A string with no comma outside quotes is a one-name list. An empty part (`"Inter,"`, `", serif"`) is an error naming the value, and so is a quote that is not closed (`'Inter, "Helvetica'`).
 
 It is applied in two places:
 
