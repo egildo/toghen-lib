@@ -118,7 +118,7 @@ A named container for tokens organized by dot-notation paths. Supports:
 - `setToken(path, token, mode?)` / `getToken(path, mode?)`
 - `getNodeKind(path)`: `'token' | 'group' | 'missing'`, without resolving
 - `getAllPaths(mode?, under?)` and `childrenOf(group, mode?)`: the tokens with a value in a mode, all or under a path; a group's children, each marked
-- `setGroupAttribute(path, attribute, value, mode?)` / `getGroupAttribute(path, attribute, mode?)`: a group's own attributes; setting one on a token's path is refused
+- `setGroupAttribute(path, attribute, value, mode?)` / `getGroupAttribute(path, attribute, mode?)`: a group's own attributes; setting one on a token's path is refused, and on a path `setToken()` refuses
 - `vocabularyAt`, `partsOf`, `partAt`, `axesOf`, `applies`: the component model ([Worlds and parts](#worlds-and-parts))
 - `setModeContexts()` / `modeNamed()` / `resolver`: what a collection built from a resolver keeps of it (see the [reference](./reference.md#collection))
 - `getModes()` / `getDefaultMode()`

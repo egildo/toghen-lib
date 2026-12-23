@@ -119,6 +119,24 @@ class ModeAttribute {
   constructor(readonly values: Map<string, unknown>) {}
 }
 
+/**
+ * The segments of a path to write at.
+ *
+ * @throws {InvalidTokenError} When a segment is empty, starts with `$`, or holds a brace
+ */
+function segmentsOf(path: string): string[] {
+  const segments = path.split('.');
+  for (const segment of segments) {
+    if (segment === '') {
+      throw new InvalidTokenError(`Invalid token path '${path}': a segment is empty.`);
+    }
+    if (segment.startsWith('$') || segment.includes('{') || segment.includes('}')) {
+      throw new InvalidTokenError(`Invalid token name: ${segment}`);
+    }
+  }
+  return segments;
+}
+
 /** A plain token holds its value in every mode; a per-mode leaf only in the modes it was given. */
 function hasValueIn(node: DesignToken | ModeValues, mode: string): boolean {
   return node instanceof DesignToken || node.has(mode);
@@ -426,15 +444,7 @@ export class Collection {
    * ```
    */
   public setToken(path: string, token: DesignToken, mode?: string): void {
-    const pathParts = path.split('.');
-    for (const part of pathParts) {
-      if (part === '') {
-        throw new InvalidTokenError(`Invalid token path '${path}': a segment is empty.`);
-      }
-      if (part.startsWith('$') || part.includes('{') || part.includes('}') || part.includes('.')) {
-        throw new InvalidTokenError(`Invalid token name: ${part}`);
-      }
-    }
+    const pathParts = segmentsOf(path);
 
     // Per-mode values used to be packed into an array $value, with DesignToken
     // elements as the explicit form. That encoding is gone; catching it here
@@ -576,7 +586,8 @@ export class Collection {
    * Walks the hierarchy to the node stored at `path`, without interpreting it.
    *
    * Returns the raw stored value — a `DesignToken` leaf, a group object, or
-   * `undefined` when any segment along the way is missing. Shared by
+   * `undefined` when any segment along the way is missing, or is a token or an
+   * attribute (`$value`, `$extensions`), which hold no node. Shared by
    * `getToken()` and `getNodeKind()` so both agree on what exists.
    *
    * @param path - Dot-separated path to walk
@@ -585,18 +596,15 @@ export class Collection {
    * @private
    */
   private navigate(path: string): TokenGroup | DesignToken | ModeValues | undefined {
-    const pathParts = path.split('.');
-    const nodeName = pathParts.pop()!;
-
-    let current: TokenGroup = this.tokens;
-    for (const part of pathParts) {
-      if (!current || typeof current[part] !== 'object') {
+    let current: TokenGroup | DesignToken | ModeValues | undefined = this.tokens;
+    for (const part of path.split('.')) {
+      if (!current || part.startsWith('$') || current instanceof DesignToken || current instanceof ModeValues) {
         return undefined;
       }
-      current = current[part] as TokenGroup;
+      current = current[part];
     }
 
-    return current?.[nodeName];
+    return current;
   }
 
   /**
@@ -644,7 +652,8 @@ export class Collection {
    * @param value - The value to set for the attribute
    * @param mode - The one mode to set it in; omitted, every mode
    *
-   * @throws {InvalidTokenError} When attribute name doesn't start with '$'
+   * @throws {InvalidTokenError} When attribute name doesn't start with '$', the path is one `setToken()`
+   *   refuses (the empty one is the root), or it is a token or passes through one
    * @throws {InvalidModeError} When `mode` is not one of the collection's
    *
    * @example
@@ -673,7 +682,10 @@ export class Collection {
       throw new InvalidTokenError(`Invalid group attribute '${attribute}'. Attributes must start with '$'.`);
     }
 
-    const pathParts = path === '' ? [] : path.split('.'); // the empty path is the root of the collection
+    const pathParts = path === '' ? [] : segmentsOf(path); // the empty path is the root of the collection
+    if (mode !== undefined) {
+      mode = this.modeNamed(mode);
+    }
 
     let current: TokenGroup = this.tokens;
     for (const [i, part] of pathParts.entries()) {
@@ -692,7 +704,6 @@ export class Collection {
       current[attribute] = value;
       return;
     }
-    mode = this.modeNamed(mode);
     const existing = current[attribute];
     const values =
       existing instanceof ModeAttribute ? existing.values : new Map(existing === undefined ? [] : this.modes.map((m) => [m, existing]));

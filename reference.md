@@ -184,6 +184,8 @@ collection.getNodeKind('primary');      // 'group'
 collection.getNodeKind('secondary');    // 'missing'
 ```
 
+What a token or an attribute holds is no node, so `primary.blue.$value` and `primary.$extensions` are `'missing'`.
+
 ### Group attribute methods
 
 A group's attributes are kept per mode, as tokens are: a context may describe
@@ -209,7 +211,8 @@ collection.setGroupAttribute('space', '$description', 'Tighter scale.', 'density
 ```
 
 Throws `InvalidTokenError` when the path is a token, or passes through one: a group attribute belongs to a group,
-and the token is left as it was. It throws `InvalidTokenError` too when `attribute` does not start with `$`
+and the token is left as it was. It refuses the paths `setToken()` refuses, the empty one excepted, and an undeclared
+`mode` (`InvalidModeError`), and a refused call creates no group. It throws `InvalidTokenError` too when `attribute` does not start with `$`
 (`Invalid group attribute 'type'. Attributes must start with '$'.`), and so does `getGroupAttribute()`.
 
 ```text
