@@ -789,8 +789,9 @@ alike, so the two never disagree:
 - `color-mix()`, as CSS Color 5 §3 defines it: every colour space lib knows (`xyz` is `xyz-d65`), the four hue
   methods (`shorter`, the default, `longer`, `increasing`, `decreasing`), the percentage rules (one omitted is the
   rest of 100, both omitted are 50/50, a sum other than 100 scales both, a sum below 100 also scales the alpha, a sum
-  of 0 or a percentage outside 0–100 is refused), premultiplied alpha, and nesting. A component missing (`none`) in
-  one colour takes the other's.
+  of 0 or a percentage outside 0–100 is refused), premultiplied alpha, which leaves out the hue, since a hue is an
+  angle, and nesting. A component missing (`none`) in one colour takes the other's. A grey has no hue once it is
+  converted into a space with one, so it takes the other's too: an oklab chroma below 0.0001 is a grey.
 - The result is stored in its own space: `color-mix(in oklch, …)` is an `oklch` colour, `oklch(0.7 0.1 200)` stays
   `oklch`. `hex` is set for a hex or a named colour, which are sRGB hex in CSS, and for nothing else. A hue is
   brought into [0, 360), and a component that float noise put within 1e-9 of a bound is snapped onto it, so a

@@ -216,6 +216,35 @@ describe('parseCssColor: color-mix()', () => {
     near(hue('longer', 30, 270, 'hsl'), 150);
   });
 
+  it('interpolates the hue without the alpha, which premultiplies the other components', () => {
+    const mix = (space: string) => computed(`color-mix(in ${space}, #336699 60%, rgb(255 128 0 / 0.4))`);
+    close(mix('oklch'), { colorSpace: 'oklch', components: [0.548272, 0.117001, 315.457], alpha: 0.76 }, 1e-2);
+    assert.ok(Math.abs((mix('lch').components[2] as number) - 324.825) < 1e-2);
+    close(mix('hwb'), { colorSpace: 'hwb', components: [138.047, 15.7895, 31.5789], alpha: 0.76 }, 1e-3);
+    const hue = (method: string) =>
+      computed(`color-mix(in hsl ${method} hue, hsl(350 100% 50% / 0.2), hsl(10 100% 50%))`).components[0] as number;
+    assert.deepEqual([hue('shorter'), hue('longer'), hue('increasing'), hue('decreasing')], [0, 180, 0, 180]);
+  });
+
+  it('takes no hue from a grey written in another space', () => {
+    const hue = (text: string): number => computed(text).components[2] as number;
+    for (const grey of ['white', 'color(display-p3 1 1 1)', 'lab(50 0 0)', 'color(rec2020 1 1 1)']) {
+      const h = hue(`color-mix(in oklch, ${grey}, blue)`);
+      assert.ok(Math.abs(h - 264.051) < 1e-2, `${grey}: hue ${h}`);
+    }
+    const h = hue('color-mix(in lch, oklch(0.5 0 none), blue)');
+    assert.ok(Math.abs(h - 301.368) < 1e-2, `lch: hue ${h}`);
+    for (const white of ['white', 'color(display-p3 1 1 1)', 'lab(100 0 0)']) {
+      close(computed(`color-mix(in hsl, ${white}, blue)`), { colorSpace: 'hsl', components: [240, 50, 75] }, 1e-3);
+    }
+  });
+
+  it('keeps the hue of a faint colour, and of a grey written in the space of the mix', () => {
+    const faint = computed('color-mix(in lch, oklch(0.5 0.001 30), oklch(0.5 0.001 30))').components[2];
+    assert.ok(typeof faint === 'number' && Math.abs(faint - 30) < 15, `hue ${faint}`);
+    close(computed('color-mix(in oklch, oklch(0.5 0 30), oklch(0.5 0.1 60))'), { colorSpace: 'oklch', components: [0.5, 0.05, 45] });
+  });
+
   it('stores the shorter-hue mid of red and blue in oklch with a hue in [0, 360)', () => {
     const mixed = computed('color-mix(in oklch, red, blue)');
     assert.equal(mixed.colorSpace, 'oklch');

@@ -62,6 +62,9 @@ const SYSTEM_COLOURS = new Set([
 /** A component this close outside its range is float noise, and is snapped onto the bound. */
 const EPSILON = 1e-9;
 
+/** An oklab chroma below this is a grey's: a conversion leaves noise there, never a colour. */
+const ACHROMATIC = 1e-4;
+
 /** The colour space a culori mode is stored in, by the registry. */
 const spaceOfMode = (mode: Mode): string | undefined => Object.keys(colorSpaces).find((space) => colorSpaces[space].culoriFormat === mode);
 
@@ -177,7 +180,8 @@ function readMix(body: string, whole: string): Color {
  * (an omitted one is the rest of 100, both omitted are 50/50, a sum other than
  * 100 scales both, a sum below 100 also multiplies the result's alpha by
  * `sum / 100`), then interpolated with premultiplied alpha in `space`, the hue
- * by `hueMethod`. A component missing (`none`) in one colour takes the other's.
+ * by `hueMethod` and without the alpha. A component missing (`none`) in one colour
+ * takes the other's, and so does the hue of a grey converted into a space that has one.
  * The result is a colour in `space`.
  */
 export function mixColors(
@@ -197,9 +201,20 @@ export function mixColors(
   if (sum === 0) throw new Error('the percentages in color-mix() add up to 0%.');
 
   const mode = definition.culoriFormat;
-  const toSpace = converter(mode);
-  const from = toSpace(a) as unknown as Channels;
-  const to = toSpace(b) as unknown as Channels;
+  const toSpace = (color: Color): Channels => {
+    const converted = converter(mode)(color) as unknown as Channels;
+    if (color.mode === mode || !POLAR_SPACES.has(space)) return converted;
+    // CSS: a colour with no chroma has no hue once converted. It is judged in oklab for every space, since
+    // near white the noise of a conversion gives an hsl saturation of any size.
+    const lab = converter('oklab')(color);
+    if (Math.hypot(lab.a, lab.b) < ACHROMATIC) {
+      converted.h = undefined;
+      if (space === 'hsl') converted.s = 0;
+    }
+    return converted;
+  };
+  const from = toSpace(a);
+  const to = toSpace(b);
 
   // CSS: a component missing in one colour takes the other's value. culori's
   // premultiplied interpolation reads a missing component as 0, so fill it first.
@@ -217,6 +232,12 @@ export function mixColors(
       h: { fixup: HUE_FIXUPS[hueMethod] },
     } as never)(t) as unknown as Channels;
   const mixed = t === 0 ? from : t === 1 ? to : interpolate();
+
+  // CSS does not premultiply a hue, which is an angle; culori does.
+  if (t > 0 && t < 1 && from.h !== undefined && to.h !== undefined) {
+    const [h1, h2] = HUE_FIXUPS[hueMethod]([from.h, to.h]);
+    mixed.h = h1 + (h2 - h1) * t;
+  }
 
   for (const channel of missingInBoth) mixed[channel] = undefined;
   if (sum < 100) mixed.alpha = (mixed.alpha ?? 1) * (sum / 100);
