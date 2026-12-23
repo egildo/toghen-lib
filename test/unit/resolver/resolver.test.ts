@@ -1157,6 +1157,30 @@ describe('Resolver — __proto__, constructor and valueOf are ordinary names in 
     assert.equal(({} as Record<string, unknown>).evil, undefined);
   });
 
+  it('reads a token under one with valueAt(), and writes nothing into what every object has', () => {
+    const token = (value: number) => ({ $type: 'dimension', $value: px(value) });
+    const base = JSON.parse(
+      JSON.stringify({ constructor: { a: token(1) }, toString: { b: token(2) }, '~proto~': { c: token(3) } }).replace(
+        '~proto~',
+        '__proto__',
+      ),
+    );
+    const resolver = new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { s: { sources: [base] } },
+      resolutionOrder: [{ $ref: '#/sets/s' }],
+    });
+    const system = resolver.resolveToDesignSystem();
+
+    for (const path of ['constructor.a', 'toString.b', '__proto__.c']) {
+      assert.deepEqual(resolver.valueAt(path), system.resolveValue(`ds.${path}`), path);
+    }
+    assert.equal((Object as unknown as Record<string, unknown>).a, undefined);
+    assert.equal((Object.prototype.toString as unknown as Record<string, unknown>).b, undefined);
+    assert.equal(({} as Record<string, unknown>).c, undefined);
+  });
+
   it('takes them as the names of a modifier and of its contexts', () => {
     const resolver = new Resolver({
       version: '2025-11-01',
@@ -1170,6 +1194,15 @@ describe('Resolver — __proto__, constructor and valueOf are ordinary names in 
     const collection = resolver.resolveContextsToDesignSystem().getCollection('ds')!;
     assert.deepEqual(collection.getModes(), ['plain', 'valueOf']);
     assert.deepEqual(collection.getToken('gap', 'constructor=valueOf')!.$value, px(4));
+
+    const contexts = JSON.parse('{ "plain": [], "__proto__": [{ "gap": { "$value": { "value": 2, "unit": "px" } } }] }');
+    const other = new Resolver({
+      version: '2025-11-01',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(8) } }] } },
+      modifiers: { m: { default: 'plain', contexts } },
+      resolutionOrder: [{ $ref: '#/sets/s' }, { $ref: '#/modifiers/m' }],
+    });
+    assert.deepEqual(other.valueAt('gap', { m: '__proto__' }), px(2));
   });
 });
 

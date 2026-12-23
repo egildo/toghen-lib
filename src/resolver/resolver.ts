@@ -617,7 +617,7 @@ export class Resolver {
         ? pointerKey(ref.split('/')[2] ?? '', isModifier ? this.doc.modifiers : this.doc.sets)
         : (item as InlineSet | InlineModifier).name!;
       if (!isModifier) return { kind: 'set', name, struct: this.resolveOrderItem(item, {}) ?? {} };
-      const contexts: Record<string, Record<string, any>> = {};
+      const contexts: Record<string, Record<string, any>> = Object.create(null);
       const mod = modifiers.get(name)!;
       for (const c of Object.keys(mod.contexts)) contexts[c] = this.resolveOrderItem(item, { [name]: c.toLowerCase() }) ?? {};
       const fallback = Object.keys(mod.contexts).find((c) => c.toLowerCase() === mod.default?.toLowerCase());
@@ -662,8 +662,9 @@ export class Resolver {
       return node && hasOwn(node, prop) ? { v: node[prop] } : undefined;
     };
 
-    // The tokens the answer needs, each with the properties it has under `input`, nested as a document.
-    const struct: Record<string, any> = {};
+    // The tokens the answer needs, each with the properties it has under `input`, nested as a document. Its groups
+    // have no prototype, so a group called `constructor` is made, never found.
+    const struct: Record<string, any> = Object.create(null);
     const todo: Array<[string, string, number]> = [[path, ...(Object.values(ix.locate(path)) as [string, number])]];
     const seen = new Set<string>();
     while (todo.length) {
@@ -687,7 +688,7 @@ export class Resolver {
           at[seg] = node;
           return;
         }
-        at = at[seg] ??= {};
+        at = at[seg] ??= Object.create(null);
         for (const prop of ['$type', '$description'] as const) {
           const g = ix.evalProp(segs.slice(0, i + 1).join('.'), 0, prop, ctx, earlyRead);
           if (g) at[prop] = g.v;
