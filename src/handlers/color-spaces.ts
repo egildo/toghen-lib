@@ -136,3 +136,5 @@ export const colorSpaces: Record<string, ColorSpaceDefinition> = {
     culoriFormat: 'xyz50',
   },
 };
+// A token's text is looked up here, so what every object has (`constructor`) must not be found.
+Object.setPrototypeOf(colorSpaces, null);

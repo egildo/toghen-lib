@@ -118,6 +118,7 @@ describe('a modifier says how its contexts appear in CSS', async () => {
 
   it('says nothing for a modifier with no spelling, and refuses a malformed one', () => {
     assert.equal(getContextSelector({}, 'dark'), undefined);
+    assert.deepEqual(getContextSelector(theme, 'constructor'), { selector: "[data-theme='constructor']" });
     assert.throws(
       () => getContextSelector({ name: 'm', $extensions: { 'com.toghen': { css: { atRule: 'media x' } } } }, 'a'),
       /atRule must start with '@'/,

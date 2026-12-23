@@ -261,6 +261,10 @@ describe('parseCssColor: color-mix()', () => {
       () => parseCssColor('color-mix(in nowhere, red, blue)'),
       /'nowhere' is not a colour space color-mix\(\) interpolates in\./,
     );
+    assert.throws(
+      () => parseCssColor('color-mix(in constructor, red, blue)'),
+      /'constructor' is not a colour space color-mix\(\) interpolates in\./,
+    );
     assert.throws(() => parseCssColor('color-mix(red, blue)'), /color-mix\(\) starts with 'in <colour space>'/);
     assert.throws(
       () => parseCssColor('color-mix(in srgb longer hue, red, blue)'),

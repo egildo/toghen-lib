@@ -39,7 +39,7 @@ describe('fontWeightHandler', () => {
   });
 
   it('refuses a weight out of range or not a weight, naming the token', () => {
-    for (const bad of [0, 1001, 'bolder', '700px', null]) {
+    for (const bad of [0, 1001, 'bolder', '700px', null, 'constructor', '__proto__']) {
       assert.throws(
         () => fontWeightHandler.normalize!(bad, 'font.weight.x'),
         /Token "font\.weight\.x": a font weight must be a number from 1 to 1000/,

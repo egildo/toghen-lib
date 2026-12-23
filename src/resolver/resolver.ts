@@ -428,12 +428,11 @@ export class Resolver {
    */
   private spelled(input: ResolverInput): Record<string, string> {
     const modifiers = this.collectEffectiveModifiers();
-    return Object.fromEntries(
-      Object.entries(this.validateAndNormalizeInput(input, false)).map(([name, context]) => [
-        name,
-        Object.keys(modifiers.get(name)!.contexts).find((c) => c.toLowerCase() === context)!,
-      ]),
-    );
+    const chosen: Record<string, string> = Object.create(null); // read by a modifier's name, which may be `constructor`
+    for (const [name, context] of Object.entries(this.validateAndNormalizeInput(input, false))) {
+      chosen[name] = Object.keys(modifiers.get(name)!.contexts).find((c) => c.toLowerCase() === context)!;
+    }
+    return chosen;
   }
 
   /** Document name, if set. */
@@ -712,7 +711,7 @@ export class Resolver {
     const modifierIndex = new Map<string, string>(Array.from(allModifiers.keys()).map((k) => [k.toLowerCase(), k]));
 
     // Validate input keys and values
-    const normalised: Record<string, string> = {};
+    const normalised: Record<string, string> = Object.create(null); // read by a modifier's name, which may be `constructor`
     for (const [rawKey, rawValue] of Object.entries(input)) {
       // Values MUST be strings
       if (typeof rawValue !== 'string') {
@@ -1071,7 +1070,7 @@ export class Resolver {
       );
     }
 
-    if (modifier.default !== undefined && !(modifier.default in modifier.contexts)) {
+    if (modifier.default !== undefined && !Object.prototype.hasOwnProperty.call(modifier.contexts, modifier.default)) {
       throw new ResolverValidationError(
         `Modifier "${name}" declares default "${modifier.default}" which is not ` +
           `a valid context. Valid contexts: ${Object.keys(modifier.contexts).join(', ')}.`,

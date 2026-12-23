@@ -13,6 +13,9 @@ test('Color Handler Unit Tests', async (t) => {
     await t.test('should throw for an invalid colorSpace', () => {
       const token = new DesignToken({ colorSpace: 'invalid', components: [0, 0, 1] }, 'color');
       assert.throws(() => colorHandler.validate?.(token, 'test.path'), /colorSpace 'invalid' is invalid or not supported/);
+      // A name every object has is no colour space either.
+      const inherited = new DesignToken({ colorSpace: 'constructor', components: [0, 0, 1] }, 'color');
+      assert.throws(() => colorHandler.validate?.(inherited, 'test.path'), /colorSpace 'constructor' is invalid or not supported/);
     });
 
     await t.test('should throw for incorrect component count', () => {

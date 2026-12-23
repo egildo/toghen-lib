@@ -179,6 +179,14 @@ describe('Resolver — document validation', () => {
     );
   });
 
+  it('refuses a default that only every object has', () => {
+    const modifiers = { theme: { default: 'constructor', contexts: { light: [], dark: [] } } };
+    assert.throws(
+      () => new Resolver({ version: '2025-11-01', modifiers, resolutionOrder: [] }),
+      /Modifier "theme" declares default "constructor" which is not a valid context\. Valid contexts: light, dark\./,
+    );
+  });
+
   it('throws ResolverValidationError for inline resolutionOrder item missing "name"', () => {
     assert.throws(
       () =>
@@ -1035,6 +1043,21 @@ describe('Resolver — __proto__, constructor and valueOf are ordinary names in 
     assert.deepEqual(collection.getAllPaths(), ['__proto__.evil', 'constructor', 'valueOf.a']);
     assert.deepEqual(collection.getToken('__proto__.evil')!.$value, { value: 1, unit: 'px' });
     assert.equal(({} as Record<string, unknown>).evil, undefined);
+  });
+
+  it('takes them as the names of a modifier and of its contexts', () => {
+    const resolver = new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(8) } }] } },
+      modifiers: { constructor: { default: 'plain', contexts: { plain: [], valueOf: [{ gap: { $value: px(4) } }] } } },
+      resolutionOrder: [{ $ref: '#/sets/s' }, { $ref: '#/modifiers/constructor' }],
+    });
+
+    assert.deepEqual(resolver.resolve({}).gap.$value, px(8));
+    const collection = resolver.resolveContextsToDesignSystem().getCollection('ds')!;
+    assert.deepEqual(collection.getModes(), ['plain', 'valueOf']);
+    assert.deepEqual(collection.getToken('gap', 'constructor=valueOf')!.$value, px(4));
   });
 });
 
