@@ -215,6 +215,44 @@ describe('a mode named by its contexts matches regardless of case', () => {
   });
 });
 
+describe('a mode named by contexts whose names hold a space or an equals sign', () => {
+  const gap = (value: number) => [{ gap: { $value: px(value) } }];
+  const collection = new Resolver({
+    version: '2025-11-01',
+    name: 'ds',
+    sets: { base: { sources: [{ gap: { $type: 'dimension', $value: px(1) } }] } },
+    modifiers: {
+      contrast: { default: 'normal', contexts: { normal: [], 'high contrast': gap(2) } },
+      theme: { default: 'light', contexts: { light: [], dark: gap(3), 'x y=z': gap(4) } },
+      'my size (px)': { default: 'a', contexts: { a: [], b: gap(5) } },
+    },
+    resolutionOrder: [
+      { $ref: '#/sets/base' },
+      { $ref: '#/modifiers/contrast' },
+      { $ref: '#/modifiers/theme' },
+      { $ref: '#/modifiers/my size (px)' },
+    ],
+  })
+    .resolveAllToDesignSystem()
+    .getCollection('ds')!;
+
+  it('finds the mode', () => {
+    assert.equal(collection.modeNamed('contrast=high contrast'), 'high contrast/light/a');
+    assert.equal(collection.modeNamed('contrast=high contrast theme=dark'), 'high contrast/dark/a');
+    assert.equal(collection.modeNamed('Theme=Dark  Contrast=High Contrast'), 'high contrast/dark/a');
+    assert.equal(collection.modeNamed('theme=light my size (px)=b'), 'normal/light/b');
+    assert.equal(collection.modeNamed('theme=x y=z contrast=high contrast'), 'high contrast/x y=z/a');
+  });
+
+  it('still refuses a context the modifier does not have', () => {
+    assert.throws(
+      () => collection.modeNamed('contrast=high'),
+      /modifier 'contrast' has no context 'high'\. Contexts: normal, high contrast\./,
+    );
+    assert.throws(() => collection.modeNamed('theme=dark size=b'), /modifier 'theme' has no context 'dark size=b'/);
+  });
+});
+
 describe('a token defined in one context only', () => {
   // `pin` is in the `pressed` context's source and in no base set.
   const only: ResolverDocument = {

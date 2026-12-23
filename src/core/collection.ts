@@ -338,9 +338,11 @@ export class Collection {
 
     const wanted: Record<string, string> = {};
     for (const m of modifiers) if (m.default !== undefined) wanted[m.name] = m.default;
-    for (const pair of name.trim().split(/\s+/)) {
-      const [modifier, context, extra] = pair.split('=');
-      if (extra !== undefined || !modifier || !context) {
+    // A name may hold a space or an '=', so a pair begins only at a declared modifier's name and is cut at its first '='.
+    const names = modifiers.map((m) => m.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    for (const pair of name.trim().split(new RegExp(`\\s+(?=(?:${names})=)`, 'i'))) {
+      const [modifier, context] = pair.split(/=(.*)/);
+      if (!modifier || !context) {
         throw new InvalidModeError(`Mode '${name}': '${pair}' is not modifier=context.`);
       }
       const found = known.get(lower(modifier));

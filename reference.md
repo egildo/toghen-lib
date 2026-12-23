@@ -962,6 +962,7 @@ Wherever a mode is accepted, against a collection built by either method above, 
 - `density=compact` is the defaults with density compact.
 - `theme=dark density=compact` is that combination.
 - Naming a default (`theme=light`) is the default mode.
+- A name may hold a space or an `=`: `contrast=high contrast theme=dark` is two pairs, since a pair begins at the name of a modifier the document declares.
 
 The full name (`dark/compact`) keeps working. `Collection.modeNamed()` does the translation, and throws `InvalidModeError` for an unknown modifier, an unknown context, or a combination the collection did not build.
 
