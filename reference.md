@@ -318,7 +318,7 @@ collection.vocabularyAt('field');
 }
 ```
 
-Throws an `Error` when a holder's `css.parts` is not an object of axes, each an
+Throws an `InvalidTokenError` when a holder's `css.parts` is not an object of axes, each an
 object of string spellings. The message names the holder, or the document root
 when the root is the holder:
 
@@ -1202,7 +1202,7 @@ Returns `{ selector?, atRule? }`, or `undefined` when the modifier
 gives no spelling for that context.
 Throws `ResolverValidationError` when `selector` or `atRule` is not a string, or an `atRule` does not start
 with `@`: the fault is in the modifier's `$extensions`. `modifier` is a resolver document's
-modifier or one from `collection.getModifiers()`. A modifier with `lightDark` has no selector spelling:
+modifier or one from `collection.resolver.getModifiers()`. A modifier with `lightDark` has no selector spelling:
 it returns `undefined` for every context (see [`getLightDark`](#getlightdarkmodifier-lightdark--undefined)).
 
 ---
@@ -1226,7 +1226,7 @@ Whether a two-context modifier is written with CSS `light-dark()`, and which con
 | `dark` | The context that is the second |
 
 Returns `{ light, dark }`, or `undefined` when the modifier has no `css.lightDark`. `modifier` is a resolver
-document's modifier (its `contexts` an object) or one from `collection.getModifiers()` (its `contexts` an array of
+document's modifier (its `contexts` an object) or one from `collection.resolver.getModifiers()` (its `contexts` an array of
 names); the names are the keys or the items.
 
 Throws `ResolverValidationError` when `lightDark` is not an object; `light` or `dark` is missing or not a string;
@@ -1459,7 +1459,7 @@ resolves.
 ```
 
 `letterSpacing` alone also takes `em`, because letter spacing should scale with
-the text's own size; `getLetterSpacingPx()` multiplies it by the font size. It goes
+the text's own size: an `em` is multiplied by the font size. It goes
 through the `letterSpacing` gate, so `pt` and `mm` are refused there. A
 dimension token stays `px` or `rem`, so a `letterSpacing` that references one
 cannot be in `em`. A ramp of letter spacings that needs `em` is a set of
@@ -1476,8 +1476,7 @@ plugin does, and the Figma adapter leaves it out of the text style.
 `fontFamily` is one family name or a font stack, `['Inter', 'sans-serif']`, checked as a `fontFamily` token is
 (see [Token values](#token-values)). A `{reference}` to a `fontFamily` token is a string like any other: as the
 whole member it resolves to whatever that token holds, and as an entry of a stack it is spread into the stack,
-`['{font.base}', 'serif']` becoming `['Inter', 'Arial', 'serif']`. `getFontFamily()` returns the stored value, a
-string or an array.
+`['{font.base}', 'serif']` becoming `['Inter', 'Arial', 'serif']`.
 
 ### `ShadowValue`
 

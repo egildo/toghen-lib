@@ -278,23 +278,6 @@ export class DesignSystem {
   }
 
   /**
-   * Splits a lookup path into its collection and token parts, and resolves the
-   * mode sentinel to a concrete mode.
-   *
-   * A lookup path is `collectionName.tokenPath` — this is the *lookup*
-   * namespace, distinct from the document-relative paths written inside a
-   * token's `$value`. See `resolveValue()` for why the two differ.
-   *
-   * @param path - Full lookup path
-   * @param mode - Requested mode, or `'default'` for the collection's own default
-   * @returns The collection, the path within it, and a concrete mode
-   *
-   * @throws {PathNotFoundError} When the path has no collection segment
-   * @throws {CollectionNotFoundError} When the named collection isn't registered
-   *
-   * @private
-   */
-  /**
    * The lookup path a path stands for. A path whose first segment names a collection is a lookup path already.
    * Otherwise, in a system of one collection, it is a reference path, and that collection's name goes in front.
    * So a group named like the collection is read as the collection.
@@ -316,6 +299,23 @@ export class DesignSystem {
     throw new CollectionNotFoundError(`Collection '${first}' not found.`);
   }
 
+  /**
+   * Splits a lookup path into its collection and token parts, and resolves the
+   * mode sentinel to a concrete mode.
+   *
+   * A lookup path is `collectionName.tokenPath` — this is the *lookup*
+   * namespace, distinct from the document-relative paths written inside a
+   * token's `$value`. See `resolveValue()` for why the two differ.
+   *
+   * @param path - Full lookup path
+   * @param mode - Requested mode, or `'default'` for the collection's own default
+   * @returns The collection, the path within it, and a concrete mode
+   *
+   * @throws {PathNotFoundError} When the path has no collection segment
+   * @throws {CollectionNotFoundError} When the named collection isn't registered
+   *
+   * @private
+   */
   private locate(path: string, mode: string): { collection: Collection; tokenPath: string; resolveMode: string } {
     const parts = this.lookupPath(path).split('.');
     if (parts.length < 2) {

@@ -168,7 +168,7 @@ system.resolveValue('ds.elevation');
 0 2px 4px #111111
 ```
 
-The target must have a plain text form (a string, a number, a boolean, a dimension, or a colour). A colour is written as its `hex` when it has one, and otherwise in CSS syntax in its own space, such as `oklch(0.7 0.1 200)`. Any other value throws `InvalidInterpolationError`. See [`InvalidInterpolationError`](./reference.md#error-classes).
+The target must have a plain text form (a string, a number, a boolean, a dimension, or a colour). A colour is written from its space, components and alpha, never from its `hex`: an sRGB colour that carries a `hex`, and whose channels and alpha are whole bytes, as the hex those give, and any other in CSS syntax in its own space, such as `oklch(0.7 0.1 200)`. Any other value throws `InvalidInterpolationError`. See [`InvalidInterpolationError`](./reference.md#error-classes).
 
 ## Write a value CSS would compute
 
@@ -508,7 +508,7 @@ Declare the variant axis first in the vocabulary, and nest a variant's own state
 A path cannot hold two values of one axis. `button.hover.pressed.backgroundColor` is refused with this message:
 
 ```
-Path 'button.hover.pressed.backgroundColor' nests two parts of axis 'state': 'hover' and 'pressed'.
+Path 'button.hover.pressed.backgroundColor' nests two parts of axis 'state': 'hover' and 'pressed'. Give the group "com.toghen": { "css": { "parts": false } }, or rename a key.
 ```
 
 The order of parts follows the vocabulary: axes in the order declared, values in the order declared within an axis, and the later one wins. It does not follow the order of the keys in the file.

@@ -97,21 +97,6 @@ export interface Check {
 }
 
 /**
- * A leaf that holds a different token per mode.
- *
- * Per-mode values used to be encoded as an array `$value`, which made them
- * indistinguishable from a value that is *genuinely* an array — a `fontFamily`
- * stack, a list of shadows, gradient stops. In a two-mode collection a
- * two-family font stack was silently split across the modes, and a
- * three-family one was rejected outright. Holding the per-mode map beside the
- * token instead of inside its `$value` removes the ambiguity entirely: a
- * `$value` is now always the token's own value.
- *
- * A leaf that is a plain `DesignToken` means "the same value in every mode".
- *
- * @internal
- */
-/**
  * A group attribute that differs between modes, as a token can. A plain value
  * in the same place is the attribute in every mode.
  */
@@ -152,6 +137,21 @@ function holdsValue(node: unknown, mode: string | undefined): boolean {
   );
 }
 
+/**
+ * A leaf that holds a different token per mode.
+ *
+ * Per-mode values used to be encoded as an array `$value`, which made them
+ * indistinguishable from a value that is *genuinely* an array — a `fontFamily`
+ * stack, a list of shadows, gradient stops. In a two-mode collection a
+ * two-family font stack was silently split across the modes, and a
+ * three-family one was rejected outright. Holding the per-mode map beside the
+ * token instead of inside its `$value` removes the ambiguity entirely: a
+ * `$value` is now always the token's own value.
+ *
+ * A leaf that is a plain `DesignToken` means "the same value in every mode".
+ *
+ * @internal
+ */
 class ModeValues {
   private readonly byMode = new Map<string, DesignToken>();
 
@@ -298,16 +298,6 @@ export class Collection {
   }
 
   /**
-   * Throws unless `mode` is one this collection declares.
-   *
-   * Guessing here is what made `getToken(path, 'drak')` quietly return the
-   * first mode's value — a typo, or asking a single-mode collection for a
-   * theme it does not have, would silently produce the wrong value rather than
-   * saying so.
-   *
-   * @private
-   */
-  /**
    * Records the contexts each mode stands for, so a mode can also be named by
    * `modifier=context` pairs. Called by `Resolver` when it builds a collection.
    *
@@ -388,6 +378,16 @@ export class Collection {
     );
   }
 
+  /**
+   * Throws unless `mode` is one this collection declares.
+   *
+   * Guessing here is what made `getToken(path, 'drak')` quietly return the
+   * first mode's value — a typo, or asking a single-mode collection for a
+   * theme it does not have, would silently produce the wrong value rather than
+   * saying so.
+   *
+   * @private
+   */
   private assertMode(mode: string): void {
     if (!this.modes.includes(mode)) {
       throw new InvalidModeError(`Mode '${mode}' not found in collection '${this.name}'. ` + `Declared modes: ${this.modes.join(', ')}.`);

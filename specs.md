@@ -8,7 +8,7 @@
 
 ## Purpose
 
-`@toghen/lib` is the core engine of the Toghen ecosystem. It owns the token data model, reference resolution, type-specific handler logic, and W3C Resolver processing. It writes nothing out: an adapter serialises. Every other package in the monorepo depends on this library for token semantics, resolution behavior, and normalization utilities.
+`@toghen/lib` is the core engine of the Toghen ecosystem. It owns the token data model, reference resolution, type-specific handler logic, and W3C Resolver processing. It writes nothing out: an adapter serialises. `@toghen/postcss`, `@toghen/figma`, `@toghen/query` and `@toghen/ui` depend on this library for token semantics, resolution behavior, and normalization utilities.
 
 ---
 
@@ -838,10 +838,9 @@ A dimension token stays `px` or `rem`: a spacing in `em` has no meaning in Figma
 **A letter spacing is a token type of its own.** A design system may keep its tracking as a ramp (`track.tight`, `track.wide`) that is nothing but letter spacings. Untyped, the ramp is stored as written, checked by nothing, skipped by Figma, and a component token that references it is a type conflict. Typed `dimension`, it cannot hold `em`; and it cannot become typography tokens, which need a family and a size. So the lib has a type, `letterSpacing`, for a token that is only ever a letter spacing.
 
 - **The type is a Toghen extension, not a W3C one.** The format has no letter spacing type. Tokens Studio, a tool that reads the same format, has one of this name. Like the W3C types it is checked on load by lib's own handler, since its shape is a fact about the type.
-- **Its value** is a length: `{ value, unit }` with `unit` one of `px`, `rem` or `em`, or the string form (`'-0.021em'`), converted to the structured form as other strings are. `pt` and `mm` are refused: no one tracks text in them, and a smaller set is easier to state. A bare number is refused.
+- **Its value** is a length: `{ value, unit }` with `unit` one of `px`, `rem` or `em`, an `em` being a fraction of the font size, or the string form (`'-0.021em'`), converted to the structured form as other strings are. `pt` and `mm` are refused: no one tracks text in them, and a smaller set is easier to state. A bare number is refused.
 - **Where it is used.** A typography token's `letterSpacing` member may reference a `letterSpacing` token, as it may reference a `dimension` token. A `letterSpacing` token is not a dimension and does not pass as one: a place that wants a dimension meets a type conflict, which is the point of the type. The lib adds no walk over references to check where a letter spacing ends up.
 - **The member keeps its rule.** The `em` in a typography `letterSpacing` member, written inline, stays as set out above. The member goes through the type's gate, so a member in `pt` or `mm` is refused too.
-- **The handler** has `toString()` and `toPx(fontSize?)`; `em` is a fraction of the font size, which defaults to 16 as the dimension handler's base does.
 
 An adapter writes the type as it writes the length it holds. CSS writes the value as authored, `em` included. Figma: see *Values Figma cannot hold as written* in [the Figma specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md).
 
@@ -1021,8 +1020,8 @@ src/
 - **Bundler:** tsup
 - **Test runner:** tsx + Node test runner
 - **Commands:**
-  - `pnpm --filter @toghen/lib build`
-  - `pnpm --filter @toghen/lib test`
+  - `pnpm build`
+  - `pnpm test`
 
 ---
 
