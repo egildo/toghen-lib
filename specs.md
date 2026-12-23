@@ -18,7 +18,7 @@
 
 The core loads token sources and the resolver, builds the data structure, and answers questions about it.
 Consumers ask and never re-derive. A question enters the core when two consumers ask it. These nine are the
-contract: every export answers one of them, is the shape of an answer, or is the error it gives. `toghen-query`
+contract: every export answers one of them, is the shape of an answer, or is the error it gives. `@toghen/query`
 asks them, one command each.
 
 | Question | Asks | Answered by |
@@ -96,8 +96,8 @@ The fundamental data unit. Properties:
 | Property | Type | Description |
 |---|---|---|
 | `$value` | `any` | Token value: a literal, or a `{path}` reference (document-root-relative; see [Reference Resolution](#reference-resolution)) |
-| `$type` | `string` | Token type (`color`, `dimension`, `number`, `string`, `typography`, `shadow`, `gradient`) |
-| `$description` | `string \| undefined` | Optional human-readable description |
+| `$type` | `string` | Token type, such as `color`, `dimension` or `typography`; `''` for a token without one |
+| `$description` | `string` | Human-readable description; `''` when none was given |
 | `$extensions` | `Record<string, any> \| null` | Optional extension data (W3C-compliant plural field name) |
 
 **Key behaviors:**
@@ -122,7 +122,7 @@ A named container for tokens organized by dot-notation paths. Supports:
 - `vocabularyAt`, `partsOf`, `partAt`, `axesOf`, `applies`: the component model ([Worlds and parts](#worlds-and-parts))
 - `setModeContexts()` / `modeNamed()` / `resolver`: what a collection built from a resolver keeps of it (see the [reference](./reference.md#collection))
 - `getModes()` / `getDefaultMode()`
-- `check()`: the incomplete tokens, the tokens with one CSS name, the tokens that throw when resolved in a mode, and for a collection a resolver built the holes and the non-factorable tokens
+- `check()`: the incomplete tokens, the tokens with one CSS name, the tokens whose references do not resolve in a mode, and for a collection a resolver built the holes and the non-factorable tokens
 
 `getToken()` returns a token or `null`. A group path yields `null`. An undeclared mode throws `InvalidModeError` rather than falling back.
 
@@ -179,7 +179,8 @@ Implemented in `src/core/alias.ts`, with the grammar isolated in
 2. **Composite values and arrays** are walked, so a reference nested in a
    shadow's `color` or a typography's `fontFamily` is expanded too (§9). An
    array reference occupies exactly one slot: it is never flattened or expanded
-   (§9.1).
+   (§9.1). The one exception is a `fontFamily` list, whose type spreads a stack
+   into it once it resolves (see [Token values](#token-values)).
 3. Resolution recurses through chains, and a resolved value is **never re-scanned**: literal braces in legitimate content are not references. A literal brace is written doubled (see [The grammar is public](#the-grammar-is-public)).
 4. Cycle detection keys on collection **and** path, with a per-branch copy of the
    stack, so a diamond (A→B, A→C, B→D, C→D) resolves while a genuine cycle
@@ -225,7 +226,7 @@ never re-scanned, so the `{size.sm}` it holds stays text. Data files are JSON an
 with nothing escaped. The ruling and the alternatives are in
 [decisions.md](./decisions.md#ruled-a-literal-brace-is-written-doubled-24-october-2026).
 
-The rule above still holds: nobody parses `{...}` but this module. Before the four, both adapters stripped braces
+Nobody parses `{...}` but this module. Before these functions, both adapters stripped braces
 and rebuilt `{path}` to find it in a string, and the Figma adapter carried a copy of the private holds-a-reference
 test; those are gone.
 
@@ -517,7 +518,7 @@ stylesheet agree.
 | Mark | Meaning |
 |---|---|
 | **cited** | Read in a standard, with the section named |
-| **measured in a browser** | Measured in Chromium and WebKit; the fixtures, the script and the results are tracked in [`toghen-postcss/measurements/`](https://codeberg.org/Toghen/postcss/src/branch/main/measurements/RESULTS.md) |
+| **measured in a browser** | Measured in Chromium and WebKit; the fixtures, the script and the results are tracked in [postcss's `measurements/`](https://codeberg.org/Toghen/postcss/src/branch/main/measurements/RESULTS.md) |
 | **proposed** | A design to be ruled on; may change |
 | **built** | Implemented and covered by the tests named in the status above |
 
@@ -701,12 +702,10 @@ The cells must be dense; a link is. A token with one link whose base is a refere
 
 **Out of scope here: how adapters spell it.** Selectors, at-rules, the order of declarations, the names of collections and variables, code syntax, and what an adapter does with a non-factorable token or a hole all belong to the adapters. They translate a resolved chain into their environment and never redefine what a chain is.
 
-The adapters' own open items are:
+Each adapter has written its answer:
 
-- The Figma plugin's *Question: independent modifiers in Figma* in [`toghen-figma/specs.md`](https://codeberg.org/Toghen/figma/src/branch/main/specs.md) (undecided until a consumer brings a file that needs it, which this section is written for).
-- The CSS adapter's `bind: 'chain'` option, built and checked in two browser engines, in [`toghen-postcss`](https://codeberg.org/Toghen/postcss/src/branch/main/reference.md#bind) (reasons in its [specs.md](https://codeberg.org/Toghen/postcss/src/branch/main/specs.md#chains)).
-
-The sum build answers the Figma question: one collection per modifier.
+- The Figma adapter writes one collection per modifier, in [its specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#variables-per-modifier-the-sum).
+- The CSS adapter writes a chain under its `bind: 'chain'` option, checked in two browser engines, in [its reference](https://codeberg.org/Toghen/postcss/src/branch/main/reference.md#bind) (reasons in [its specs](https://codeberg.org/Toghen/postcss/src/branch/main/specs.md#chains)).
 
 ### Not changed
 
@@ -997,9 +996,9 @@ document data both adapters read, applied by one function here. Until then the
 default is the only rule, and `propertyName` is an escape hatch that gives the
 agreement up.
 
-### With `toghen-ui`
+### With `@toghen/ui`
 
-The plugin's design system is loaded with `load` and resolved with `resolveContextsToDesignSystem()` when the plugin is built, and then run through `@toghen/postcss`.
+The design system of the Figma plugin's screen. It is loaded with `load` and resolved with `resolveContextsToDesignSystem()` when its stylesheet is built, and then run through `@toghen/postcss`.
 
 ---
 
@@ -1007,11 +1006,11 @@ The plugin's design system is loaded with `load` and resolved with `resolveConte
 
 ```
 src/
-├── core/           # DesignToken, Collection, DesignSystem
-├── handlers/       # Type implementations (color, dimension, typography, shadow, gradient)
-├── resolver/       # W3C Resolver types, errors, implementation
+├── core/           # DesignToken, Collection, DesignSystem; the reference engine and its grammar
+├── handlers/       # Type implementations, one per type, and the colour-space registry
+├── resolver/       # W3C Resolver types, errors, implementation; load, the chains, a context's CSS spelling
 ├── types/          # Exported value-shape contracts (composite values)
-└── utils/          # Shared normalization helpers (dimensions, color normalization)
+└── utils/          # The colour reader, the numeric grammar, CSS names, font families, the normalized forms
 ```
 
 ---
@@ -1024,6 +1023,7 @@ src/
 - **Commands:**
   - `pnpm build`
   - `pnpm test`
+  - `pnpm check`: lint, types, tests, build and the purity check. This is the gate
 
 ---
 
@@ -1036,15 +1036,32 @@ Completed items are in [decisions.md](./decisions.md#completed).
 - **`$root` is unrepresentable.** W3C §6.2 reserves `$root` as a group's own
   token, but `Collection.setToken()` rejects any `$`-prefixed segment, so
   `{color.brand.$root}` has no target. Toghen does not claim §6.2 conformance.
+- **Some forms of the format are passed over without an error.** The builds leave out a `$root` token, a group's
+  `$extends`, and a `$ref` that stands in place of a token or a group. `check()` does not list them.
+- **A `$type` at the root of a tree reaches no token.** The type a token inherits is its nearest group's, and the
+  root is not read as one. A source that takes a group by its fragment (`color.tokens.json#/color`) puts that
+  group's own `$type` at the root, so its tokens lose the type.
+- **A dot in a name is not kept apart from the dot of a path.** A token `1.5` in the group `space` is built as
+  `space.1.5` and resolves there, but `valueAt()` does not find it, and `contextsOf()` and `dependsOn()` answer as
+  if nothing defined it. A collection whose name holds a dot, from the document's `name`, cannot be named in a lookup
+  path; `collectionName` gives it another.
+- **Two contexts whose names differ only in case are one.** Input is matched regardless of case, so the first is
+  always the one chosen, and the build of every combination refuses the document for a duplicate mode.
+- **A context named `default`.** `resolveValue(path, 'default')` reads the default mode, whatever context that is.
+  Name the context by its modifier: `contrast=default`.
 - **The root font size is 16px.** A `rem` mixed with an absolute unit is stored in `rem` at that size, so
   `calc(1rem + 2px)` at a root of 20 is 22.5px where a browser draws 22.
 - **Colours not computed.** Relative colour syntax (`hsl(from …)`), `calc()` inside a channel, a `color-mix()`
   without `in <space>`, and a mix of more than two colours are refused.
+- **Three `color-mix()` cases differ from Chromium.** A hue written `none` in another space than the mix's becomes 0,
+  where CSS carries it over as missing. `longer hue` between two equal hues, or a grey and a colour, takes no turn,
+  where CSS goes the whole way round. In `hsl` and `hwb`, Chromium takes a hue from the rounding noise of a grey
+  converted from another space; lib takes none.
 - **Authored components are not clamped.** `rgb(300 0 0)` is stored with a red of 1.18, outside sRGB's range, and
   a reference to it warns when it is read, as a structured colour out of its range does.
 - **Families not computed.** `number`, `duration`, `cubicBezier`, `strokeStyle` as a token and `transition` have no
   handler and are stored as written. No unit beyond the types' own is read: `in`, `cm`, `Q`, `pc` are refused.
 
 ### Future
-- [ ] JSON Pointer `$ref` references (§7.1.2) and `$extends` (§6.4). Until then a `$ref` in a `$value` is stored as written and refused when it is read, with `UnresolvableReferenceError` and the reason `unsupported`.
+- [ ] JSON Pointer `$ref` references (§7.1.2) and `$extends` (§6.4). Until then a `$ref` in a `$value` is stored as written and refused when it is read, with `UnresolvableReferenceError` and the reason `unsupported`; the other places are under *Known limitations*.
 - [ ] Schema versioning / migration utilities
