@@ -246,7 +246,7 @@ The output is `not-found {surface.teal} broken`. A cycle reports the whole loop.
 Circular reference detected in collection "ds" (mode "default"): loop.a -> loop.b -> loop.a. Reference {loop.a} in token "ds.loop.b" at $value.
 ```
 
-To find every broken reference at once, ask the collection. `check()` resolves each token in each mode and lists those that throw, cycles included:
+To find every broken reference at once, ask the collection. `check()` resolves each token in each mode and lists those whose references do not resolve, cycles included:
 
 ```ts
 ds.check().unresolvable;
@@ -301,6 +301,8 @@ In a test, `read` can serve files from a `Map`. In a tool with no filesystem, it
 
 `load()` accepts a fragment (`./primitives.tokens.json#/color`) to take part of a file. A resolver document can also build on another one, by naming its sets or modifiers. Write `load()`'s result to a file to give a tool that cannot read files one self-contained document. See [`load`](./reference.md#loadentry-options-promiseloadresult).
 
+If a document that loaded before 0.3.0 is refused now, see [Documents that no longer load](./reference.md#documents-that-no-longer-load).
+
 ## Theme a system with a map
 
 To theme a system, read the same document with a map. The map sends a reference, as it is written in the document, to another file. The example's [warm.overrides.json](./example/warm.overrides.json) reads `roles.warm.tokens.json` wherever a document says `roles.tokens.json`:
@@ -338,7 +340,18 @@ When a theme needs a layer of its own, write an overlay: a second resolver docum
 }
 ```
 
-Load it as any resolver document. The base's order is never read: the overlay says where its set goes. Two limits follow from the standard. An overlay cannot add a source inside a borrowed modifier's context; to change a context, redeclare the modifier in the overlay. And only the base's named sets and modifiers can be borrowed: an inline set or modifier, written inside the base's `resolutionOrder`, cannot be referenced.
+Load it as any resolver document. The base's order is never read: the overlay says where its set goes. Two limits follow from the standard. An overlay cannot add a source inside one context of a borrowed modifier. And only the base's named sets and modifiers can be borrowed: an inline set or modifier, written inside the base's `resolutionOrder`, cannot be referenced.
+
+What you write beside a `$ref` replaces what it names. So `contexts` beside a borrowed modifier replaces all its contexts, and `sources` beside a borrowed set replaces its sources. Name the set again among them to extend it:
+
+```json
+{
+  "$ref": "ds.resolver.json#/sets/base",
+  "sources": [{ "$ref": "ds.resolver.json#/sets/base" }, { "$ref": "warm.tokens.json" }]
+}
+```
+
+The files are read from the folder of the document the `$ref` is written in.
 
 ## Resolve one context
 
