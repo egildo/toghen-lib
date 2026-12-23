@@ -1012,6 +1012,81 @@ describe('Resolver — overrides beside a $ref, honoured everywhere resolve() ho
 });
 
 // ---------------------------------------------------------------------------
+// A name read from a pointer is the name the document gives (RFC 6901)
+// ---------------------------------------------------------------------------
+
+describe('Resolver — a set or modifier whose name a pointer escapes', () => {
+  const WHITE = srgb(1, 1, 1);
+  const BLACK = srgb(0, 0, 0);
+  const doc = (modifier: string, segment: string, withDefault = true): ResolverDocument => ({
+    version: '2025-11-01',
+    name: 'ds',
+    sets: { base: { sources: [{ bg: { $type: 'color', $value: WHITE } }] } },
+    modifiers: { [modifier]: { ...(withDefault ? { default: 'light' } : {}), contexts: { light: [], dark: [{ bg: { $value: BLACK } }] } } },
+    resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: `#/modifiers/${segment}` }],
+  });
+
+  // The last two are written as they are, though a percent-decoder would read another name in them.
+  for (const [name, segment] of [
+    ['color/scheme', 'color~1scheme'],
+    ['a~b', 'a~0b'],
+    ['my mod', 'my%20mod'],
+    ['50%', '50%'],
+    ['a%20b', 'a%20b'],
+  ]) {
+    it(`takes the context asked for of "${name}", named by "${segment}"`, () => {
+      const resolver = new Resolver(doc(name, segment));
+      assert.deepEqual(resolver.resolve({ [name]: 'dark' }).bg.$value, BLACK);
+      assert.deepEqual(resolver.valueAt('bg', { [name]: 'dark' }), BLACK);
+      assert.deepEqual(resolver.dependsOn('bg'), { direct: [name], through: [] });
+      assert.deepEqual(resolver.resolveContextsToDesignSystem().resolveValue('ds.bg', `${name}=dark`), BLACK);
+      assert.deepEqual(
+        resolver.getModifiers('precedence').map((m) => m.name),
+        [name],
+      );
+      assert.deepEqual(new Resolver(doc(name, segment, false)).resolve({ [name]: 'dark' }).bg.$value, BLACK);
+      assert.throws(() => new Resolver(doc(name, segment, false)).resolve({}), new RegExp(`Modifier "${name}" has no default`));
+    });
+  }
+
+  it('takes the overrides beside such a $ref, and counts the name once', () => {
+    const named = doc('my mod', 'my%20mod');
+    const [base, ref] = named.resolutionOrder;
+    const overridden = new Resolver({ ...named, resolutionOrder: [base, { ...ref, default: 'dark' }] });
+    assert.deepEqual(overridden.resolve({}).bg.$value, BLACK);
+    assert.throws(
+      () => new Resolver({ ...named, resolutionOrder: [base, ref, { $ref: '#/modifiers/my mod' }] }),
+      /Duplicate name "my mod"/,
+    );
+  });
+
+  it('finds a set by its percent-encoded name only when none has the name as written', () => {
+    const one = (v: typeof WHITE) => ({ sources: [{ bg: { $type: 'color', $value: v } }] });
+    const resolve = (sets: ResolverDocument['sets'], segment: string) =>
+      new Resolver({ version: '2025-11-01', sets, resolutionOrder: [{ $ref: `#/sets/${segment}` }] }).resolve().bg.$value;
+    assert.deepEqual(resolve({ 'my set': one(BLACK) }, 'my%20set'), BLACK);
+    assert.deepEqual(resolve({ '50%': one(BLACK) }, '50%'), BLACK);
+    assert.deepEqual(resolve({ 'a b': one(WHITE), 'a%20b': one(BLACK) }, 'a%20b'), BLACK);
+  });
+
+  it('names the modifier as the document does when a source refers to it', () => {
+    const inside = doc('color/scheme', 'color~1scheme');
+    inside.sets!.base.sources.push({ $ref: '#/modifiers/color~1scheme' });
+    assert.throws(() => new Resolver(inside).resolve({}), /A set references modifier "color\/scheme" via \$ref/);
+  });
+
+  it('refuses a pointer that names what every object has, and one that does not start with #/', () => {
+    const at = ($ref: string) => new Resolver({ version: '2025-11-01', sets: {}, modifiers: {}, resolutionOrder: [{ $ref }] });
+    assert.throws(() => at('#/sets/constructor').resolve(), /\$ref "#\/sets\/constructor" could not be resolved within the document/);
+    assert.throws(() => at('#/modifiers/constructor').resolve(), InvalidReferenceError);
+    assert.throws(() => at('#sets/base').resolve(), {
+      name: 'InvalidReferenceError',
+      message: '$ref "#sets/base" is not a JSON Pointer: a pointer starts with "#/".',
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Names in an input match as resolve() matches them, without regard to case (Resolver §5.1)
 // ---------------------------------------------------------------------------
 

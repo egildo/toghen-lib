@@ -839,7 +839,7 @@ new Resolver(document: ResolverDocument)
 
 - A `TokenSource` is an inline token tree or a `ReferenceObject`, `{ "$ref": "…" }`.
 - A `ResolutionOrderItem` is a `ReferenceObject` naming `#/sets/<name>` or `#/modifiers/<name>`, or an `InlineSet` / `InlineModifier`, `{ name, type: 'set' | 'modifier', sources | contexts }`.
-- `Resolver` follows same-document pointers only (RFC 6901: `~1` is `/`, `~0` is `~`); a pointer to a file is inlined first by [`load`](#loadentry-options-promiseloadresult).
+- `Resolver` follows same-document pointers only (RFC 6901: `~1` is `/`, `~0` is `~`). A name is looked up as written, then percent-decoded, so `#/sets/my%20set` names the set `my set` and `#/sets/50%` the set `50%`. A pointer to a file is inlined first by [`load`](#loadentry-options-promiseloadresult).
 - Keys beside a `$ref` override what it names, shallowly: an object or array given there replaces the one it names whole. A modifier's `default` or `contexts` given beside its `$ref` in `resolutionOrder` is its default and its contexts in every answer: `resolve()`, `getModifiers()`, `getPermutations()`, mode names, the builds and the per-modifier queries.
 - `ResolverModifierDef` is an alias of `ResolverModifier`.
 
@@ -1376,7 +1376,7 @@ const { collisions } = await load('ds.resolver.json', { read });
   `the entry document "ds.resolver.json" could not be read. <the reader's reason>`. So is each of a list of token
   files, whose wrapper and its references are `load`'s own: `the entry's token file "tokens/color.tokens.json" could
   not be read. <the reader's reason>`. One the overrides map sent elsewhere is named by its reference, as below;
-- a pointer names no group;
+- a pointer names no group, or does not start with `#/`;
 - a reference names a whole resolver document, or a set or modifier it does not have;
 - two different modifiers share a name;
 - sets and modifiers refer back to themselves, in which case the message lists the cycle;

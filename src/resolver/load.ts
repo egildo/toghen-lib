@@ -10,7 +10,7 @@
 
 import { InvalidReferenceError } from './errors.js';
 import { isReferenceObject, type ResolverDocument, type TokenSource } from './types.js';
-import { resolveJsonPointer } from './resolver.js';
+import { pointerKey, resolveJsonPointer } from './resolver.js';
 
 export interface LoadOptions {
   /** The text of the file at `location`. Rejects, or throws, when there is none. */
@@ -150,7 +150,8 @@ export async function load(given: string | string[], { read, name, overrides }: 
       );
     }
 
-    const item = ((await file(location, `${where}: "${location}"`)) as Record<string, any>)[kind]?.[name];
+    const held = ((await file(location, `${where}: "${location}"`)) as Record<string, any>)[kind];
+    const item = held && Object.prototype.hasOwnProperty.call(held, name) ? held[name] : undefined;
     if (item === undefined) throw new InvalidReferenceError(`${where}: "${location}" has no ${kind.slice(0, -1)} "${name}".`);
 
     stack.push(key);
@@ -184,6 +185,8 @@ export async function load(given: string | string[], { read, name, overrides }: 
     const [path, fragment = ''] = ref.split('#');
     const location = path === '' ? at : joinLocation(at, path);
     const where = mapped === undefined ? written : `${written} (mapped to "${location}")`;
+    if (fragment && !fragment.startsWith('/'))
+      throw new InvalidReferenceError(`${where} is not a JSON Pointer: a pointer starts with "#/".`);
     if (mapped !== undefined || !$ref.startsWith('#')) reads.push({ ref: $ref, holder: at, location, overridden: mapped !== undefined });
     // The wrapper's references are load's, not the person's: a file of the list is named as the entry is.
     const own = wrapped && at === entry && mapped === undefined;
@@ -196,8 +199,8 @@ export async function load(given: string | string[], { read, name, overrides }: 
         if (location === entry && fragment) return { ...siblings, $ref: `#${fragment}` };
         throw new InvalidReferenceError(`${where} names a resolver document; point at one of its sets or modifiers.`);
       }
-      const name = named[2].replace(/~1/g, '/').replace(/~0/g, '~');
-      const pointer = await copy(location, named[1] as 'sets' | 'modifiers', name, where);
+      const kind = named[1] as 'sets' | 'modifiers';
+      const pointer = await copy(location, kind, pointerKey(named[2], (target as ResolverDocument)[kind]), where);
       return { ...siblings, $ref: pointer };
     }
     if (inOrder) {
