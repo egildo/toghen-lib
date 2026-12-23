@@ -1139,6 +1139,26 @@ describe('Resolver — a set or modifier whose name a pointer escapes', () => {
     assert.throws(() => new Resolver(inside).resolve({}), /A set references modifier "color\/scheme" via \$ref/);
   });
 
+  it('refuses a pointer that goes on past the name, naming it, in every answer', () => {
+    const doc = (order: string, source: string): ResolverDocument => ({
+      version: '2025-11-01',
+      sets: { s: { sources: [{ gap: { $type: 'dimension', $value: px(1) } }] }, t: { sources: [{ $ref: source }] } },
+      modifiers: { m: { default: 'a', contexts: { a: [], b: [] } } },
+      resolutionOrder: [{ $ref: order }, { $ref: '#/sets/t' }],
+    });
+    for (const [order, source, message] of [
+      ['#/sets/s/sources', '#/sets/s', '$ref "#/sets/s/sources" does not point to a set or modifier.'],
+      ['#/sets/s/sources/0/gap', '#/sets/s', '$ref "#/sets/s/sources/0/gap" does not point to a set or modifier.'],
+      ['#/modifiers/m/contexts/b', '#/sets/s', '$ref "#/modifiers/m/contexts/b" does not point to a set or modifier.'],
+      ['#/sets/s', '#/sets/s/sources/0', '$ref "#/sets/s/sources/0" in a token source must point to a named set (#/sets/<name>).'],
+    ]) {
+      const resolver = new Resolver(doc(order, source));
+      for (const ask of [() => resolver.resolve(), () => resolver.valueAt('gap'), () => resolver.contextsOf('gap')]) {
+        assert.throws(ask, { name: 'InvalidReferenceError', message });
+      }
+    }
+  });
+
   it('refuses a pointer that names what every object has, and one that does not start with #/', () => {
     const at = ($ref: string) => new Resolver({ version: '2025-11-01', sets: {}, modifiers: {}, resolutionOrder: [{ $ref }] });
     assert.throws(() => at('#/sets/constructor').resolve(), /\$ref "#\/sets\/constructor" could not be resolved within the document/);

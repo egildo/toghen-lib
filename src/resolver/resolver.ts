@@ -910,13 +910,13 @@ export class Resolver {
       target = shallowMerge(target as Record<string, any>, overrides);
     }
 
-    // Determine whether the target is a set or modifier by path
-    if (pointer.startsWith('#/sets/')) {
+    // Determine whether the target is a set or modifier by path; a pointer that goes on past the name is neither
+    if (/^#\/sets\/[^/]*$/.test(pointer)) {
       return this.flattenSet(target as ResolverSet & { name?: string }, 'sources' in overrides ? [] : [pointer]);
     }
 
-    if (pointer.startsWith('#/modifiers/')) {
-      const modName = pointerKey(pointer.slice('#/modifiers/'.length).split('/')[0], this.doc.modifiers);
+    if (/^#\/modifiers\/[^/]*$/.test(pointer)) {
+      const modName = pointerKey(pointer.slice('#/modifiers/'.length), this.doc.modifiers);
       this.assertNoModifierInModifier(pointer, target as ResolverModifier);
       return this.flattenModifier(target as ResolverModifier, normalizedInput, modName);
     }
@@ -1012,7 +1012,7 @@ export class Resolver {
     }
 
     // Must point to a set
-    if (!pointer.startsWith('#/sets/')) {
+    if (!/^#\/sets\/[^/]*$/.test(pointer)) {
       throw new InvalidReferenceError(`$ref "${pointer}" in a token source must point to a named set (#/sets/<name>).`);
     }
 
