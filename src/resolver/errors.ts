@@ -10,7 +10,7 @@
  * Resolver specification.
  *
  * Common causes:
- * - `version` field is missing or not `"2025-11-01"`
+ * - `version` field is missing, or neither `"2025-11-01"` nor `"2025.10"`
  * - An inline `resolutionOrder` item is missing its `name` or `type` field
  * - Duplicate `name` values within `resolutionOrder`
  * - A set has no `sources` array, or a modifier no `contexts` object of such

@@ -8,9 +8,9 @@
  * the files a person picked), and in a test (a `Map`).
  */
 
-import { InvalidReferenceError } from './errors.js';
+import { InvalidReferenceError, ResolverValidationError } from './errors.js';
 import { isReferenceObject, type ResolverDocument, type TokenSource } from './types.js';
-import { pointerKey, resolveJsonPointer, validateContexts, validateSources } from './resolver.js';
+import { pointerKey, resolveJsonPointer, validateContexts, validateSources, VERSIONS } from './resolver.js';
 
 export interface LoadOptions {
   /** The text of the file at `location`. Rejects, or throws, when there is none. */
@@ -101,7 +101,8 @@ export interface Collision {
  *   is empty, or has no folder to take a name from and no `options.name`, and
  *   when a value of the map is not a string.
  * @throws {ResolverValidationError} When the `sources` of a set, the `contexts`
- *   of a modifier or an item of `resolutionOrder` has the wrong shape.
+ *   of a modifier or an item of `resolutionOrder` has the wrong shape, or a file
+ *   is a resolver document but for its `resolutionOrder`, missing or misspelt.
  */
 export async function load(given: string | string[], { read, name, overrides }: LoadOptions): Promise<LoadResult> {
   for (const [key, value] of Object.entries(overrides ?? {})) {
@@ -119,7 +120,7 @@ export async function load(given: string | string[], { read, name, overrides }: 
   };
 
   let entry: string;
-  if (typeof given === 'string' && isResolverDocument(await file(given))) {
+  if (typeof given === 'string' && isResolverDocument(await file(given), given)) {
     entry = given;
   } else {
     const wrapper = wrap(typeof given === 'string' ? [given] : given, name);
@@ -191,7 +192,7 @@ export async function load(given: string | string[], { read, name, overrides }: 
     const target = await file(location, own ? `the entry's token file "${location}"` : `${where}: "${location}"`);
     const named = /^\/(?:sets|modifiers)\/([^/]+)$/.exec(fragment);
 
-    if (isResolverDocument(target)) {
+    if (isResolverDocument(target, location)) {
       // The entry's own odd pointers are Resolver's to judge.
       if (!named && !(location === entry && fragment)) {
         throw new InvalidReferenceError(`${where} names a resolver document; point at one of its sets or modifiers.`);
@@ -390,9 +391,32 @@ function wrap(tokenFiles: string[], name: string | undefined): { location: strin
   };
 }
 
-/** The spec requires `resolutionOrder`; a token file has no reason to carry one. */
-function isResolverDocument(value: unknown): boolean {
-  return value !== null && typeof value === 'object' && Array.isArray((value as Record<string, unknown>).resolutionOrder);
+const ROOT_KEYS = ['$schema', '$defs', '$extensions', 'version', 'name', 'description', 'sets', 'modifiers', 'resolutionOrder'];
+
+/**
+ * Whether the file at `location` is a resolver document: the spec requires `resolutionOrder`, and a token file has no
+ * reason to carry one.
+ *
+ * @throws {ResolverValidationError} When it has none and is no token file either: it states a version of the format,
+ *   or holds a set with `sources` or a modifier with a list of them
+ */
+function isResolverDocument(value: unknown, location: string): boolean {
+  const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!isObject(value)) return false;
+  if (Array.isArray(value.resolutionOrder)) return true;
+  const inside = (kind: unknown) => (isObject(kind) ? Object.values(kind).filter(isObject) : []);
+  if (
+    VERSIONS.includes(value.version) ||
+    inside(value.sets).some((set) => Array.isArray(set.sources)) ||
+    inside(value.modifiers).some((modifier) => isObject(modifier.contexts) && Object.values(modifier.contexts).some(Array.isArray))
+  ) {
+    const unknown = Object.keys(value).filter((key) => !ROOT_KEYS.includes(key));
+    throw new ResolverValidationError(
+      `"${location}" is a resolver document with no "resolutionOrder" array.` +
+        (unknown.length ? ` A resolver document has no ${unknown.map((key) => `"${key}"`).join(' or ')}: is it misspelt?` : ''),
+    );
+  }
+  return false;
 }
 
 async function readJson(location: string, read: LoadOptions['read'], what: string): Promise<unknown> {

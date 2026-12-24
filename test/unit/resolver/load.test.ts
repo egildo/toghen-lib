@@ -477,6 +477,25 @@ describe('load refuses, naming the reference and the file', () => {
     await refused('p.json#/constructor', /points to no group of tokens/);
   });
 
+  it('a resolver document with no resolutionOrder, by the keys it does not know', async () => {
+    const { resolutionOrder, ...rest } = resolver({ a: { $value: 1 } });
+    const refused = (entry: string, all: Record<string, unknown>, message: RegExp) =>
+      assert.rejects(load(entry, files(all)), { name: 'ResolverValidationError', message });
+    await refused('r.json', { 'r.json': { ...rest, resolutionorder: resolutionOrder } }, /"r\.json".*"resolutionOrder".*"resolutionorder"/);
+    await refused('r.json', { 'r.json': rest }, /"r\.json".*"resolutionOrder"/);
+    // By what it holds, with no version either; and the file a reference names, as the entry.
+    await refused('r.json', { 'r.json': { sets: rest.sets } }, /"resolutionOrder"/);
+    await refused('r.json', { 'r.json': { modifiers: { theme: { contexts: { light: [], dark: [] } } } } }, /"resolutionOrder"/);
+    await refused('r.json', { 'r.json': resolver({ $ref: 'p.json#/sets/s' }), 'p.json': rest }, /"p\.json".*"resolutionOrder"/);
+  });
+
+  it('no token file for a group called sets, modifiers or version', async () => {
+    const token = { $type: 'dimension', $value: { value: 4, unit: 'px' } };
+    const all = { 'ds/r.json': { sets: { base: { sources: token } }, modifiers: { x: { contexts: { gap: token } } }, version: token } };
+    const system = new Resolver((await load('ds/r.json', files(all))).document).resolveToDesignSystem();
+    assert.deepEqual(system.getCollection('ds')!.getAllPaths(), ['sets.base.sources', 'modifiers.x.contexts.gap', 'version']);
+  });
+
   it('a URI', async () => {
     await assert.rejects(load('r.json', files({ 'r.json': resolver({ $ref: 'https://example.test/p.json' }) })), /names a URI/);
   });

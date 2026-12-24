@@ -99,9 +99,36 @@ describe('Resolver — document validation', () => {
       () => new Resolver({ version: '2024-01-01', resolutionOrder: [] }),
       (e: unknown) => {
         assert.ok(e instanceof ResolverValidationError);
-        assert.match(e.message, /2025-11-01/);
+        assert.match(e.message, /"2025-11-01" or "2025\.10", got "2024-01-01"/);
         return true;
       },
+    );
+  });
+
+  it('takes both spellings of the version the standard has, and no third', () => {
+    for (const version of ['2025-11-01', '2025.10']) assert.doesNotThrow(() => new Resolver({ version, resolutionOrder: [] }), version);
+    assert.throws(() => new Resolver({ version: '2025-10-01', resolutionOrder: [] }), ResolverValidationError);
+  });
+
+  it('refuses two contexts, or two modifiers, that differ only in case, and names both', () => {
+    const made = (modifiers: object, ...order: object[]) =>
+      new Resolver({ version: '2025-11-01', modifiers, resolutionOrder: order } as ResolverDocument);
+    const contexts = { a: [], b: [] };
+    assert.throws(() => made({ theme: { contexts: { light: [], dark: [], Dark: [] } } }), {
+      name: 'ResolverValidationError',
+      message: /Modifier "theme" has the contexts "dark" and "Dark"/,
+    });
+    assert.throws(() => made({ theme: { contexts }, Theme: { contexts } }), {
+      name: 'ResolverValidationError',
+      message: /the modifiers "theme" and "Theme"/,
+    });
+    assert.throws(
+      () => made({ theme: { contexts } }, { $ref: '#/modifiers/theme' }, { type: 'modifier', name: 'THEME', contexts }),
+      /the modifiers "theme" and "THEME"/,
+    );
+    assert.throws(
+      () => made({ theme: { contexts } }, { $ref: '#/modifiers/theme', contexts: { a: [], A: [] } }),
+      /Modifier "theme" has the contexts "a" and "A"/,
     );
   });
 
@@ -1429,6 +1456,42 @@ describe('Resolver — what it gives out shares nothing with the document', () =
 // ---------------------------------------------------------------------------
 // A set whose sources refer back to it (Resolver §4.2: reference objects MUST NOT be circular)
 // ---------------------------------------------------------------------------
+
+describe('Resolver — the names of a document', () => {
+  const of = (source: object, context: object = {}) =>
+    new Resolver({
+      version: '2025-11-01',
+      sets: { base: { sources: [source] } },
+      modifiers: { theme: { default: 'light', contexts: { light: [], dark: [context] } } },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
+    } as ResolverDocument);
+  const refused = (make: () => unknown, message: RegExp) => assert.throws(make, { name: 'InvalidTokenError', message });
+
+  it('refuses a dot in the name of a token or a group, in a set and in a context, and suggests another', () => {
+    refused(() => of({ space: { '1.5': { $type: 'dimension', $value: px(6) } } }), /"1\.5" in "space".*"1_5"/);
+    refused(() => of({ 'v2.0': { ink: { $type: 'color', $value: srgb(0, 0, 0) } } }), /"v2\.0" at the root.*"v2_0"/);
+    refused(() => of({}, { space: { deep: { '1.5': { $value: px(6) } } } }), /"1\.5" in "space\.deep"/);
+  });
+
+  it('refuses one in the sources written beside a $ref', () => {
+    const doc = {
+      version: '2025-11-01',
+      sets: { base: { sources: [] } },
+      resolutionOrder: [{ $ref: '#/sets/base', sources: [{ '1.5': { $value: px(6) } }] }],
+    };
+    refused(() => new Resolver(doc), /"1\.5"/);
+  });
+
+  it('lets a dot be inside a $value and $extensions, and beside a $value', () => {
+    const value = { $type: 'x', $value: { 'a.b': { c: 1 } }, $extensions: { 'org.example': { 'a.b': {} } }, 'a.b': {} };
+    assert.doesNotThrow(() => of({ $extensions: { 'com.toghen': {} }, group: { $extensions: { 'org.example': {} }, value } }));
+  });
+
+  it('refuses $root at the root of the document, and as a group', () => {
+    refused(() => of({ $root: { $value: px(1) } }), /\$root.*no group/);
+    refused(() => of({ a: { $root: { b: { $value: px(1) } } } }), /"a\.\$root" is a group/);
+  });
+});
 
 describe('Resolver — a $type at the root of a source', () => {
   const sources = (...list: object[]) =>

@@ -85,21 +85,26 @@ export function resolveJsonPointer(doc: Record<string, any>, pointer: string): a
 /**
  * Refuses a list of token sources, or `resolutionOrder`, that is not an array of objects whose `$ref` is a string.
  * `what` names the list in the message. `load` asks it of a file before it follows the references there.
+ * `visit` is called with each object that is no reference: in a list of sources, each tree of tokens.
  *
  * @internal
  */
-export function validateSources(what: string, sources: unknown): void {
+export function validateSources(what: string, sources: unknown, visit?: (source: Record<string, any>) => void): void {
   if (!Array.isArray(sources)) throw new ResolverValidationError(`${what} must be an array.`);
   for (const source of sources) {
     if (typeof source !== 'object' || source === null || Array.isArray(source)) {
       throw new ResolverValidationError(`${what} must hold objects only, got ${JSON.stringify(source)}.`);
     }
-    if (!isReferenceObject(source)) continue;
+    if (!isReferenceObject(source)) {
+      visit?.(source);
+      continue;
+    }
     if (typeof source.$ref !== 'string') {
       throw new ResolverValidationError(`${what} must give a $ref as a string, got ${JSON.stringify(source.$ref)}.`);
     }
     // Beside a pointer to a set, `sources` replaces that set's.
-    if (source.$ref.startsWith('#/sets/') && 'sources' in source) validateSources(`The "sources" of $ref "${source.$ref}"`, source.sources);
+    if (source.$ref.startsWith('#/sets/') && 'sources' in source)
+      validateSources(`The "sources" of $ref "${source.$ref}"`, source.sources, visit);
   }
 }
 
@@ -108,11 +113,47 @@ export function validateSources(what: string, sources: unknown): void {
  *
  * @internal
  */
-export function validateContexts(modifier: string, contexts: unknown): void {
+export function validateContexts(modifier: string, contexts: unknown, visit?: (source: Record<string, any>) => void): void {
   if (typeof contexts !== 'object' || contexts === null || Array.isArray(contexts)) {
     throw new ResolverValidationError(`The "contexts" of ${modifier} must be an object.`);
   }
-  for (const [context, sources] of Object.entries(contexts)) validateSources(`Context "${context}" of ${modifier}`, sources);
+  for (const [context, sources] of Object.entries(contexts)) validateSources(`Context "${context}" of ${modifier}`, sources, visit);
+}
+
+/** The versions of the format: the standard's text has the first, and its schema the second. */
+export const VERSIONS: unknown[] = ['2025-11-01', '2025.10'];
+
+/**
+ * Refuses a name no path can hold in a tree of tokens: one with a dot, which separates the names of a path, and
+ * `$root` anywhere but as a token of a group. What stands beside a `$value` is not read.
+ */
+function validateNames(group: Record<string, any>, path: string[] = []): void {
+  for (const [key, node] of Object.entries(group)) {
+    if (!isTokenName(key) || typeof node !== 'object' || node === null || Array.isArray(node)) continue;
+    const at = [...path, key];
+    if (key.includes('.')) {
+      throw new InvalidTokenError(
+        `Invalid name "${key}" ${path.length ? `in "${path.join('.')}"` : 'at the root of a source'}: a dot separates the names of a path. ` +
+          `Write "${key.replace(/\./g, '_')}", in the references to it too.`,
+      );
+    }
+    if (key === '$root') {
+      if (!path.length) throw new InvalidTokenError('A $root at the root of a source belongs to no group. Give the token a name.');
+      if (!('$value' in node || '$ref' in node)) throw new InvalidTokenError(`"${at.join('.')}" is a group, and $root names a token.`);
+    }
+    if (!('$value' in node)) validateNames(node, at);
+  }
+}
+
+/** The first two names equal regardless of case, as an input's names are matched. */
+function twins(names: string[]): [string, string] | undefined {
+  const seen = new Map<string, string>();
+  for (const name of names) {
+    const other = seen.get(name.toLowerCase());
+    if (other !== undefined) return [other, name];
+    seen.set(name.toLowerCase(), name);
+  }
+  return undefined;
 }
 
 /**
@@ -250,12 +291,14 @@ export class Resolver {
    * @param document - A resolver document conforming to the W3C spec.
    *
    * @throws {ResolverValidationError} When the document structure is invalid:
-   *   - `version` is missing or not `"2025-11-01"`
+   *   - `version` is missing, or neither `"2025-11-01"` nor `"2025.10"`
    *   - An inline `resolutionOrder` item lacks `name` or `type`
    *   - `name` values are duplicated within `resolutionOrder`
    *   - A set has no `sources`, or a modifier no `contexts`, of the right shape
-   *   - A modifier has zero contexts
+   *   - A modifier has zero contexts, or one
+   *   - Two modifiers, or two contexts of one, differ only in case
    *   - A modifier's `default` does not exist in its `contexts`
+   * @throws {InvalidTokenError} When a token's or a group's name holds a dot, or `$root` is not a token of a group
    */
   constructor(document: ResolverDocument) {
     // A frozen copy: what the caller does to its document afterwards does not reach the resolver, and what the
@@ -529,10 +572,9 @@ export class Resolver {
   /**
    * The version the design system declares for *itself*, if it declares one.
    *
-   * Not to be confused with the document's `version`, which §4.1.2 fixes at
-   * `"2025-11-01"` and reserves for breaking changes to the format. That field
-   * is identical in every conforming document and says nothing about the system
-   * described by it.
+   * Not to be confused with the document's `version`, which §4.1.2 fixes to the
+   * format's and reserves for breaking changes to it. That field says nothing
+   * about the system the document describes.
    *
    * The spec provides no root-level place for a system's own version. It does
    * provide `$extensions`, and §4.3 is specific about where: *"An `$extensions`
@@ -1124,12 +1166,14 @@ export class Resolver {
   // -------------------------------------------------------------------------
 
   private validateDocument(): void {
-    // version is REQUIRED and must be '2025-11-01'
+    // version is REQUIRED
     if (!this.doc.version) {
       throw new ResolverValidationError('Resolver document must declare a "version" field.');
     }
-    if (this.doc.version !== '2025-11-01') {
-      throw new ResolverValidationError(`Resolver document version must be "2025-11-01", got "${this.doc.version}".`);
+    if (!VERSIONS.includes(this.doc.version)) {
+      throw new ResolverValidationError(
+        `Resolver document version must be ${VERSIONS.map((v) => `"${v}"`).join(' or ')}, got "${this.doc.version}".`,
+      );
     }
 
     // resolutionOrder is REQUIRED
@@ -1140,8 +1184,10 @@ export class Resolver {
     validateSources('The "resolutionOrder"', this.doc.resolutionOrder);
 
     // A set MUST contain sources and a modifier MUST declare contexts, whatever a $ref to it overrides
-    for (const [name, set] of Object.entries(this.doc.sets ?? {})) validateSources(`The "sources" of set "${name}"`, set?.sources);
-    for (const [name, modifier] of Object.entries(this.doc.modifiers ?? {})) validateContexts(`modifier "${name}"`, modifier?.contexts);
+    for (const [name, set] of Object.entries(this.doc.sets ?? {}))
+      validateSources(`The "sources" of set "${name}"`, set?.sources, (source) => validateNames(source));
+    for (const [name, modifier] of Object.entries(this.doc.modifiers ?? {}))
+      validateContexts(`modifier "${name}"`, modifier?.contexts, (source) => validateNames(source));
 
     // Validate modifiers, with the overrides beside the $ref that names each
     const effective = this.collectEffectiveModifiers();
@@ -1151,10 +1197,17 @@ export class Resolver {
 
     // Validate resolutionOrder items
     this.validateResolutionOrder();
+
+    const same = twins([...this.collectEffectiveModifiers().keys()]);
+    if (same) {
+      throw new ResolverValidationError(
+        `The document has the modifiers "${same[0]}" and "${same[1]}", which differ only in case. An input names either in any case, so rename one.`,
+      );
+    }
   }
 
   private validateModifier(name: string, modifier: ResolverModifier): void {
-    validateContexts(`modifier "${name}"`, modifier.contexts);
+    validateContexts(`modifier "${name}"`, modifier.contexts, (source) => validateNames(source));
     const contextCount = Object.keys(modifier.contexts).length;
 
     if (contextCount === 0) {
@@ -1165,6 +1218,13 @@ export class Resolver {
     if (contextCount === 1) {
       throw new ResolverValidationError(
         `Modifier "${name}" has only one context, which is equivalent to a set. Use a set instead, or add more contexts.`,
+      );
+    }
+
+    const same = twins(Object.keys(modifier.contexts));
+    if (same) {
+      throw new ResolverValidationError(
+        `Modifier "${name}" has the contexts "${same[0]}" and "${same[1]}", which differ only in case. An input names either in any case, so rename one.`,
       );
     }
 
@@ -1185,6 +1245,8 @@ export class Resolver {
         // Other pointers are refused when resolved.
         const m = /^#\/(sets|modifiers)\/([^/]+)/.exec(item.$ref);
         if (!m) continue;
+        if (m[1] === 'sets' && 'sources' in item)
+          validateSources(`The "sources" of $ref "${item.$ref}"`, item.sources, (source) => validateNames(source));
         const name = pointerKey(m[2], this.doc[m[1] as 'sets' | 'modifiers']);
         if (seenNames.has(name)) {
           throw new ResolverValidationError(`Duplicate name "${name}" in resolutionOrder.`);
@@ -1214,7 +1276,7 @@ export class Resolver {
       if (typed.type === 'modifier') {
         this.validateModifier(typed.name, typed as InlineModifier);
       } else {
-        validateSources(`The "sources" of set "${typed.name}"`, (typed as InlineSet).sources);
+        validateSources(`The "sources" of set "${typed.name}"`, (typed as InlineSet).sources, (source) => validateNames(source));
       }
     }
   }
