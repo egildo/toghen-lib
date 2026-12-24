@@ -44,6 +44,9 @@ const typeOnly = ({ $type }: Rec): Rec => ($type === undefined ? {} : { $type })
 /** The tokens and groups in a group: a token has none. */
 const children = (node: Rec): Array<[string, Rec]> =>
   isToken(node) ? [] : Object.entries(node).filter(([key, child]) => isTokenName(key) && isPlain(child));
+/** Whether a node has a token in it, at some depth: beside a `$value`, that makes it a group in one context and a token in another. */
+const holdsToken = (node: Rec): boolean =>
+  Object.entries(node).some(([key, child]) => isTokenName(key) && isPlain(child) && (isToken(child) || holdsToken(child)));
 
 /** Writes `node` over what stands at `path`. The names are defined, never assigned, so `__proto__` is a name. */
 function put(tree: Rec, path: string, node: Rec): void {
@@ -72,15 +75,16 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
   const structs = entries.flatMap((e) => (e.kind === 'set' ? [e.struct] : Object.values(e.contexts)));
   const defaults = entries.map((e) => (e.kind === 'set' ? e.struct : (own(e.contexts, e.default ?? '') ?? {})));
   // Every token and group some context has, and the document of the defaults, whose attributes are what is inherited.
-  const written = structs.reduce(merge, {});
+  const written = structs.reduce((a, b) => merge(a, b), {});
   const all: Rec = structuredClone(written);
-  const usual: Rec = structuredClone(defaults.reduce(merge, {}));
+  const usual: Rec = structuredClone(defaults.reduce((a, b) => merge(a, b), {}));
   const attributesAt = (path: string): Rec => attributesOf(at(usual, path) ?? at(all, path));
 
   /** What the group or token at `path` takes the place of, if it does: the path its `$extends` or `$ref` names. */
   const targetOf = (path: string, node: Rec): string | undefined => {
-    const by = ['$extends', '$ref'].find((key) => own(node, key) !== undefined);
+    const [by, second] = ['$extends', '$ref'].filter((key) => own(node, key) !== undefined);
     if (!by || isToken(node)) return undefined;
+    if (second) throw new InvalidReferenceError(`"${path}" has a $extends and a $ref: it can take the tokens of one group.`);
     if (!path) throw new InvalidReferenceError(`A ${by} at the root of a source: only a group in it can take the tokens of another.`);
     const written: unknown = node[by];
     let names: string[] | undefined;
@@ -105,6 +109,21 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
       );
     }
   };
+
+  const namesNothing = (path: string, node: Rec) =>
+    new InvalidReferenceError(
+      `"${path}": ${own(node, '$extends') !== undefined ? '$extends' : '$ref'} "${node.$extends ?? node.$ref}" names nothing in the document.`,
+    );
+
+  /** Refuses a node that is a token in some contexts and a group in others: a group would have other tokens in each. */
+  const refuseMixed = (path: string) => {
+    throw new InvalidReferenceError(
+      `"${path}" is a token in some contexts and a group in others, and a group takes the same tokens in every context.`,
+    );
+  };
+  /** Whether the document says something of the node at `path` in every context. */
+  const always = (path: string, says: (node: unknown) => boolean): boolean =>
+    entries.some((e) => (e.kind === 'set' ? [e.struct] : Object.values(e.contexts)).every((struct) => says(at(struct, path))));
 
   /** Each group or token that takes the place of another, and the path of that one. */
   const sites = new Map<string, string>();
@@ -141,6 +160,8 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
   const inherited: Array<{ path: string; from: string; token: boolean; attributes: Rec }> = [];
   const taken = new Set<string>();
   const done = new Set<string>();
+  /** What a group gives inside one that takes the place of another too, and has not yet: the inner one comes first. */
+  const later = new Map<string, Array<() => void>>();
   const expand = (site: string, stack: string[]): void => {
     if (done.has(site)) return;
     const target = sites.get(site)!;
@@ -150,27 +171,44 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
     if (stack.includes(site)) {
       throw new CircularReferenceError(`Groups that extend each other: ${chain.slice(stack.indexOf(site)).join(' -> ')}.`);
     }
-    // What the target is must be known first: what it holds, and what holds it.
-    for (const other of sites.keys()) if (other !== site && (isIn(target, other) || isIn(other, target))) expand(other, chain);
+    // What the target is must be known first: what it holds, and what holds it. A token written there is known.
+    if (!isToken(at(all, target)))
+      for (const other of sites.keys()) if (other !== site && (isIn(target, other) || isIn(other, target))) expand(other, chain);
     done.add(site);
-
+    takeFor(site, target);
+    for (const take of later.get(site) ?? []) take();
+  };
+  const takeFor = (site: string, target: string): void => {
     const node = at(all, site);
     const by = own(node, '$extends') !== undefined ? '$extends' : '$ref';
     const source = at(all, target);
-    if (!isPlain(source)) throw new InvalidReferenceError(`"${site}": ${by} "${node[by]}" names nothing in the document.`);
+    if (!isPlain(source)) throw namesNothing(site, node);
     if (isToken(source)) {
       if (by === '$extends')
         throw new InvalidReferenceError(`"${site}": $extends "${node[by]}" names a token, and a group extends a group.`);
+      if (holdsToken(source)) refuseMixed(target);
       for (const tree of [all, usual]) put(tree, site, { ...broughtBy(target), ...attributesOf(node), $value: `{${target}}` });
       return;
     }
     if (site.endsWith('$root')) throw new InvalidReferenceError(`"${site}": $ref "${node[by]}" names a group, and $root is a token.`);
 
+    const inner = [...sites.keys()].filter((other) => other !== site && isIn(other, site));
     const take = (from: Rec, rel: string): void => {
       const path = join(site, rel);
+      const nearer = inner.find((other) => !done.has(other) && isIn(path, other));
+      if (nearer !== undefined) {
+        later.set(nearer, [...(later.get(nearer) ?? []), () => take(from, rel)]);
+        return;
+      }
+      if (isToken(from) && holdsToken(from)) refuseMixed(path);
       const here = at(all, path) ?? {};
       // A local token stands where a group would come, or a local group where a token would.
-      if (isToken(from) ? children(here).length > 0 : isToken(here)) return;
+      if (isToken(from) ? children(here).length > 0 : isToken(here)) {
+        const says = (node: unknown) =>
+          isToken(from) ? isPlain(node) && children(node).length > 0 : isToken(node) || own(node, '$ref') !== undefined;
+        if (says(at(written, path)) && !always(path, says)) refuseMixed(path);
+        return;
+      }
       // A nearer group gave it already.
       if (taken.has(path)) return;
       if (isToken(from)) taken.add(path);
@@ -204,6 +242,7 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
         ]),
     );
     if (target === undefined) return out;
+    if (!isPlain(at(all, target))) throw namesNothing(path, node);
     if (isToken(at(all, target))) return { ...broughtBy(target), ...out, $value: `{${target}}` };
     said.set(path, [...(said.get(path) ?? []), { target, entry, context }]);
     return out;
@@ -235,7 +274,9 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
       for (const { path, from, token, attributes } of plan) {
         const there = token && (!doc || isToken(at(doc, from)) || isToken(at(out, from)));
         if (token && !there && !isToken(at(doc!, path))) continue;
-        if (there || Object.keys(attributes).length) put(out, path, there ? { ...attributes, $value: `{${from}}` } : attributes);
+        // A nearer group comes before, so what it brings stands.
+        const brought = there ? { ...attributes, $value: `{${from}}` } : attributes;
+        if (Object.keys(brought).length) put(out, path, merge(brought, attributesOf(at(out, path))));
       }
       return out;
     },

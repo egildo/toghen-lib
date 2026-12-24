@@ -452,15 +452,17 @@ A group may take the tokens of another, `"$extends": "{button}"`, and a `{ "$ref
 
 - **After the order, never source by source.** The Resolver module merges the sources first, and the result behaves as one source. So a group may extend one that another set gives, and a context that changes `button.gap` changes what `button-small` inherits of it.
 - **An inherited token is a whole reference to the one it comes from.** Its value, the modifiers it depends on and the errors it gives are then those of any reference, in the builds, the chains and the adapters, and no answer needs a rule for it. It carries the `$type`, `$description`, `$deprecated` and `$extensions` its source has with every modifier at its default.
-- **What the group writes wins, token by token.** A token of its own replaces the inherited one whole, and takes only its type, when it states none. A value given in one context wins there, and the inherited one stands elsewhere. A local token stands where a group would come, and the reverse.
+- **What the group writes wins, token by token.** A token of its own replaces the inherited one whole, and takes only its type, when it states none. A value given in one context wins there, and the inherited one stands elsewhere. A local token stands where a group would come, and the reverse. Of two groups that give one token, the nearer wins: a `hover` that extends `{danger.rest}` in a `danger` that extends `{button}` takes `danger.rest.bg` before `button.hover.bg`.
 - **One layer under the document.** The inherited tokens are the lowest set for the chains, and lie under the merged document for the builds. The property test compares the two over documents with inheritance.
-- **`$ref` for a group is `$extends`.** For a token, it is a whole reference, in the place where it is written, so a context may give another.
+- **`$ref` for a group is `$extends`.** For a token, it is a whole reference, in the place where it is written, so a context may give another. It replaces the `$value` an earlier source gives, in the same set or context too.
 
-Refused by name, at the first question asked of the document: groups that extend each other, a group that extends itself or one that holds it, a target that is not there, a `$extends` that names a token, a pointer into a `$value`.
+Refused by name, at the first question asked of the document: groups that extend each other, a group that extends itself or one that holds it, a target that is not there, a `$extends` that names a token, a pointer into a `$value`, a `$extends` beside a `$ref`, and an inherited name that is a token in some contexts and a group in others.
 
 Limits:
 
 - **A group extends the same group in every context.** `$extends` is written in a set, or alike in every context of one modifier. Otherwise the tokens a group has, and not only their values, would depend on the context.
+- **A `$ref` cannot name a token its own group gives away.** In `base`, a `$ref` to `#/theme/bg` is refused as a circle
+  where `theme` extends `base` and has its `bg` from it. The reference `{theme.bg}` is not.
 - **A `$ref` inside a `$value` is not read**, and neither is one that names another file in place of a token.
 - **A type the heir states for its group is for the tokens it writes itself.** An inherited token keeps the type of the
   one it comes from, and nothing says that the two differ. A type at the root of a source counts as one the heir

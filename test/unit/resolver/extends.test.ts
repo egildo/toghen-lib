@@ -174,6 +174,26 @@ describe('$extends', () => {
     assert.deepEqual(values(r, 'p.x.u'), [px(2), px(2)]);
   });
 
+  it('takes the nearer of two groups also when it is in the group that takes the farther', () => {
+    const one = (n: number) => ({ $type: 'dimension', $value: px(n) });
+    const button = { rest: { bg: one(1) }, hover: { bg: one(2), fg: one(3) } };
+    const r = of({ button, danger: { $extends: '{button}', rest: { bg: one(4) }, hover: { $extends: '{danger.rest}' } } });
+    assert.deepEqual(values(r, 'danger.hover.bg'), [px(4), px(4)]);
+    assert.deepEqual(values(r, 'danger.hover.fg'), [px(3), px(3)]);
+  });
+
+  it('takes the attributes of the nearer of two groups', () => {
+    const r = of({
+      q: { x: { $type: 'color', $description: 'q', $extensions: { 'org.example': { a: 1, b: 1 } }, u: { $value: srgb(0, 0, 1) } } },
+      t: { $type: 'dimension', $description: 't', $extensions: { 'org.example': { a: 2 } }, t: { $value: px(3) } },
+      p: { $extends: '{q}', x: { $extends: '{t}', own: { $value: '4px' } } },
+    });
+    const { $description, $extensions } = r.resolve().p.x;
+    assert.deepEqual([$description, $extensions], ['t', { 'org.example': { a: 2, b: 1 } }]);
+    assert.deepEqual(values(r, 'p.x.own'), [px(4), px(4)]);
+    assert.deepEqual(values(r, 'p.x.u')[0], srgb(0, 0, 1));
+  });
+
   it('is read when it is said alike in every context of one modifier', () => {
     const said = { a: { $extends: '{b}' } };
     const r = of({ b: { $type: 'dimension', x: { $value: px(1) } } }, said, said);
@@ -214,6 +234,34 @@ describe('$extends', () => {
         { a: { $extends: '{b}' }, b: X, c: X },
         { a: { $extends: '{c}' } },
       ],
+      ['a $ref of one context that names nothing', 'InvalidReferenceError', /"x".*"#\/zz" names nothing/, X, { x: { $ref: '#/zz' } }],
+      [
+        'a $extends beside a $ref',
+        'InvalidReferenceError',
+        /"a".*\$extends and a \$ref/,
+        { a: { $extends: '{b}', $ref: '#/c' }, b: X, c: X },
+      ],
+      [
+        'a token of the source that is a group in another context',
+        'InvalidReferenceError',
+        /"a\.g" .*token in some contexts and a group in others/,
+        { a: { $extends: '{b}' }, b: { g: { y: X.x } } },
+        { b: { g: X.x } },
+      ],
+      [
+        'an inherited group that is a token of its own in one context',
+        'InvalidReferenceError',
+        /"a\.g" .*token in some contexts and a group in others/,
+        { a: { $extends: '{b}' }, b: { g: { y: X.x } }, ...X },
+        { a: { g: X.x } },
+      ],
+      [
+        'an inherited token that is a group of its own in one context',
+        'InvalidReferenceError',
+        /"a\.g" .*token in some contexts and a group in others/,
+        { a: { $extends: '{b}' }, b: { g: X.x }, ...X },
+        { a: { g: { y: X.x } } },
+      ],
       ['a $root that names a group', 'InvalidReferenceError', /"a\.\$root".*group/, { a: { $root: { $ref: '#/b' } }, b: X }],
     ];
     for (const [what, name, message, base, dark] of REFUSED) {
@@ -246,6 +294,42 @@ describe('a $ref in place of a token or a group', () => {
     assert.deepEqual(values(r, 'x'), [srgb(0, 0, 1), srgb(1, 0, 0)]);
     assert.deepEqual(values(r, 'y'), [srgb(0, 1, 0), srgb(0, 0, 1)]);
     assert.deepEqual(r.dependsOn('x'), { direct: ['theme'], through: [] });
+  });
+
+  it('replaces the value an earlier source of the same set or context gives', () => {
+    const y = { $type: 'color', $value: srgb(0, 1, 0) };
+    const sources = [COLOR, { y, z: { $type: 'dimension', $value: px(1), $description: 'Z' } }, { z: { $ref: '#/color/a' } }];
+    const r = new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      resolutionOrder: [
+        { type: 'set', name: 'base', sources },
+        { type: 'modifier', name: 'theme', default: 'light', contexts: { light: [], dark: [{ y }, { y: { $ref: '#/color/b' } }] } },
+      ],
+    });
+    assert.deepEqual(values(r, 'y'), [srgb(0, 1, 0), srgb(1, 0, 0)]);
+    assert.deepEqual(values(r, 'z'), [srgb(0, 0, 1), srgb(0, 0, 1)]);
+    assert.equal(r.resolve().z.$description, 'Z');
+  });
+
+  it('may name a token of a group that extends the one it stands in: no group extends itself', () => {
+    const r = of({
+      base: { accent: { $ref: '#/theme/x' } },
+      theme: { $extends: '{base}', x: { $type: 'dimension', $value: px(1) } },
+    });
+    assert.deepEqual(values(r, 'base.accent'), [px(1), px(1)]);
+    assert.deepEqual(values(r, 'theme.accent'), [px(1), px(1)]);
+  });
+
+  it('leaves the tokens beside one that names a group the type at the root of their source', () => {
+    const r = new Resolver({
+      version: '2025-11-01',
+      resolutionOrder: [
+        { type: 'set', name: 'a', sources: [{ a: { p: { $type: 'dimension', $value: px(1) } } }] },
+        { type: 'set', name: 'b', sources: [{ $type: 'dimension', b: { $ref: '#/a', y: { $value: '4px' } } }] },
+      ],
+    });
+    assert.deepEqual(r.valueAt('b.y'), px(4));
   });
 
   it('is what $extends is, in place of a group, and may name an inherited token', () => {
