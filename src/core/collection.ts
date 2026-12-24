@@ -1025,7 +1025,7 @@ export class Collection {
       }
     }
     const sameCssName = [...byCssName].filter(([, paths]) => paths.length > 1).map(([name, paths]) => ({ name, paths }));
-    const mismatchedTypes = this.resolver?.mismatchedTypes() ?? [];
+    const mismatchedTypes = (this.resolver?.mismatchedTypes() ?? []).map((one) => ({ ...one }));
     return { incomplete, holes, nonFactorable, sameCssName, unresolvable, uncomputable, mismatchedTypes };
   }
 

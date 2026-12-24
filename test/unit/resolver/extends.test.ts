@@ -205,12 +205,33 @@ describe('$extends', () => {
       ]);
     });
 
+    it('is compared by the types with every modifier at its default', () => {
+      const small = { $type: 'dimension', $extends: '{button}' };
+      assert.deepEqual(listed(of({ button, small }, { small: { $type: 'color', ink } })), []);
+      assert.deepEqual(listed(of({ button, small: { ...small, $type: 'color' } }, { small: { $type: 'dimension' } })), [
+        { path: 'small', type: 'color', extends: 'button', extendsType: 'dimension' },
+      ]);
+    });
+
+    it('is listed in an answer of its own, which the caller may change', () => {
+      const collection = of({ button, small: { $type: 'color', $extends: '{button}' } })
+        .resolveContextsToDesignSystem()
+        .getCollection('ds')!;
+      const first = collection.check().mismatchedTypes;
+      const kept = structuredClone(first);
+      first[0]!.path = 'other';
+      first.pop();
+      assert.deepEqual(collection.check().mismatchedTypes, kept);
+      assert.equal(kept.length, 1);
+    });
+
     it('is not one that only stands under another type, nor a token', () => {
       const { $type, ...untyped } = button;
       assert.deepEqual(listed(of({ $type: 'color', button, small: { $extends: '{button}' }, ink })), []);
       assert.deepEqual(listed(of({ $type: 'color', all: { $type, button: untyped }, small: { $extends: '{all.button}', ink } })), []);
       assert.deepEqual(listed(of({ button, wrap: { $type: 'color', small: { $extends: '{button}' } } })), []);
       assert.deepEqual(listed(of({ button, small: { $extends: '{button}', gap: { $type: 'color', ...ink } } })), []);
+      assert.deepEqual(listed(of({ button, small: { $extends: '{button}', gap: { $type: 'color' } } })), []);
       assert.deepEqual(listed(of({ button, untyped: { ink: { $type: 'color', ...ink } }, small: { $type, $extends: '{untyped}' } })), []);
     });
   });

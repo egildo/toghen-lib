@@ -274,10 +274,10 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec, stated
     }
   }
 
-  const groups = inherited.filter(({ token }) => !token);
+  const groups = new Map<string, typeof inherited>();
+  for (const one of inherited) if (!one.token) groups.set(one.path, [...(groups.get(one.path) ?? []), one]);
   const mismatchedTypes = [...(stated ?? types)].flatMap(([path, type]) =>
-    groups
-      .filter((one) => one.path === path)
+    (groups.get(path) ?? [])
       .map(({ from }) => ({
         path,
         type,

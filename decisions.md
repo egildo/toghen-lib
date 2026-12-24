@@ -1025,3 +1025,11 @@ Two more are refused when they are read, not when they load:
 - A group inside the one that extends is compared with the group whose tokens it takes: `small.hover` with `button.hover`.
 
 **What was measured.** 1,900 random documents, 236,031 answers of every query and build, the older lists of `check()` among them, against 0.4.0: 700 with neither a type at a root nor `$extends`, 700 with types at the roots only, 500 with `$extends` only. No difference, and no group listed. Then 500 with both, 38,256 answers, against 0.4.0 on the same document with each root's type written out by hand on the groups it reaches: no difference. `mismatchedTypes` against a second reading of the rule on those 500: the same in 499. In the last, a name with a `$type` and a `$value` in no context is read as an empty group, and is listed.
+
+## Found in review: types and `$extends` (24 December 2026)
+
+**Status:** built, not released. Faults of the entry above:
+
+- `check()` handed out the list `mismatchedTypes` that the resolver keeps, so a caller that changed it changed every later answer. It is a copy now, as the other lists are.
+- The list was made in a time that grew with the square of the number of groups. It is made in one pass.
+- The specs said that the type at the root of a source reaches a group that extends another only where neither states one. It reaches it wherever no type comes with the other group: over a type that the group states in an earlier source, it wins there as it does over that of any group. That is the limit written under *Known limitations*, and it stands.
