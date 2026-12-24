@@ -12,6 +12,7 @@
  * See specs.md, "Inheritance".
  */
 import { isTokenName, parseReferencePath, referenceTarget } from '../core/alias-syntax.js';
+import type { Check } from '../core/collection.js';
 import { CircularReferenceError } from '../core/design-token.js';
 import type { Entry } from './chains.js';
 import { InvalidReferenceError } from './errors.js';
@@ -27,6 +28,10 @@ export interface Inheritance {
    * whose source has no value there has none either.
    */
   layer(doc?: Rec): Rec;
+  /** The type each group states for itself, by its path, in document order. */
+  stated: Map<string, string>;
+  /** The groups that state another type than a group whose tokens they take. */
+  mismatchedTypes: Check['mismatchedTypes'];
 }
 
 /** What comes across with a token or a group. */
@@ -67,17 +72,20 @@ const isIn = (path: string, group: string): boolean => path === group || path.st
  * Reads the inheritance of a document out of its entries.
  *
  * @param merge - The resolver's own merge
+ * @param stated - The types the groups state for themselves, where the entries hold others too
  * @throws {InvalidReferenceError} When a `$extends` or a `$ref` names nothing, or what it cannot be, or when a group
  *   does not extend the same group in every context
  * @throws {CircularReferenceError} When a group extends itself, through others or not, or a group that holds it
  */
-export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inheritance {
+export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec, stated?: Map<string, string>): Inheritance {
   const structs = entries.flatMap((e) => (e.kind === 'set' ? [e.struct] : Object.values(e.contexts)));
   const defaults = entries.map((e) => (e.kind === 'set' ? e.struct : (own(e.contexts, e.default ?? '') ?? {})));
   // Every token and group some context has, and the document of the defaults, whose attributes are what is inherited.
   const written = structs.reduce((a, b) => merge(a, b), {});
   const all: Rec = structuredClone(written);
   const usual: Rec = structuredClone(defaults.reduce((a, b) => merge(a, b), {}));
+  /** The type at `path` with every modifier at its default; where there is none, the one a context gives. */
+  const typeAt = (path: string): string | undefined => own(at(usual, path), '$type') ?? own(at(all, path), '$type');
   const attributesAt = (path: string): Rec => attributesOf(at(usual, path) ?? at(all, path));
 
   /** What the group or token at `path` takes the place of, if it does: the path its `$extends` or `$ref` names. */
@@ -127,9 +135,12 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
 
   /** Each group or token that takes the place of another, and the path of that one. */
   const sites = new Map<string, string>();
+  const types = new Map<string, string>();
   const find = (node: Rec, path: string): void => {
     const target = targetOf(path, node);
     if (target !== undefined) sites.set(path, target);
+    const type = path && !isToken(node) ? typeAt(path) : undefined;
+    if (type !== undefined) types.set(path, type);
     for (const [key, child] of children(node)) find(child, join(path, key));
   };
   find(all, '');
@@ -263,6 +274,19 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
     }
   }
 
+  const groups = inherited.filter(({ token }) => !token);
+  const mismatchedTypes = [...(stated ?? types)].flatMap(([path, type]) =>
+    groups
+      .filter((one) => one.path === path)
+      .map(({ from }) => ({
+        path,
+        type,
+        extends: from,
+        extendsType: typeAt(from) ?? groupTypeOf((group) => ({ $type: typeAt(group) }), from),
+      }))
+      .filter((one): one is Check['mismatchedTypes'][number] => one.extendsType !== undefined && one.extendsType !== type),
+  );
+
   // A token a set gives is the document's own: it takes nothing of the inherited one but its type.
   const given = (path: string) => read.some((e) => e.kind === 'set' && isToken(at(e.struct, path)));
   const plan = inherited.map((one) => {
@@ -270,6 +294,8 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
   });
   return {
     entries: read,
+    stated: types,
+    mismatchedTypes,
     layer(doc) {
       const out: Rec = {};
       for (const { path, from, token, attributes } of plan) {

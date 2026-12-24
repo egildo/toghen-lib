@@ -122,7 +122,7 @@ A named container for tokens organized by dot-notation paths. Supports:
 - `vocabularyAt`, `partsOf`, `partAt`, `axesOf`, `applies`: the component model ([Worlds and parts](#worlds-and-parts))
 - `setModeContexts()` / `modeNamed()` / `resolver`: what a collection built from a resolver keeps of it (see the [reference](./reference.md#collection))
 - `getModes()` / `getDefaultMode()`
-- `check()`: the incomplete tokens, the tokens with one CSS name, the tokens whose references do not resolve or whose value cannot be computed in a mode, and for a collection a resolver built the holes and the non-factorable tokens
+- `check()`: the incomplete tokens, the tokens with one CSS name, the tokens whose references do not resolve or whose value cannot be computed in a mode, and for a collection a resolver built the holes, the non-factorable tokens and the groups of another type than the group they extend
 
 `getToken()` returns a token or `null`. A group path yields `null`. An undeclared mode throws `InvalidModeError` rather than falling back.
 
@@ -442,7 +442,7 @@ A system is themed by reading the same document with another map. The map is the
 
 1. **Document validation** *(at construction)*: checks `version`, inline item `name`/`type`, that every set has a `sources` array and every modifier a `contexts` object of such arrays (the standard's two MUSTs, asked also of a set or modifier nothing names or whose `$ref` overrides it, since a misspelt key otherwise gives a system with tokens missing and no error), modifier context counts (0 or 1 context → error), `default` validity, that no two modifiers, and no two contexts of one modifier, have names that differ only in case (an input is matched regardless of case, so the second could never be asked for), that no name in a token tree holds a dot, that a `$root` is a token of a group, and that no name occurs twice in `resolutionOrder`. A name counts whether the item is inline or a `$ref`, and a set counts as a modifier does. The standard's rule is written for inline items; it is applied to references too, since a modifier listed twice would give a chain the same link twice and a generated token the same name twice.
 2. **Input validation** *(at `resolve()`)*: normalizes all keys and values to lowercase (case-insensitive per spec), verifies all non-default modifiers have a selection, rejects unknown keys and invalid context values.
-3. **Ordering & merging**: iterates `resolutionOrder`; selects the active context for each modifier, then deep-merges all token sources. Later items always win on conflict, **per path and per property**: a token given twice keeps the `$description` of the first where the second states none, and a `$value` is replaced whole, a composite's too, so a context that changes a shadow's blur writes the shadow. Only `$extensions` merge, key by key. The `$type` at the root of a source is first handed to the groups and tokens of that source. A node that is then both a token and a group with a token in it, which DTCG forbids (§5.2), is an `InvalidTokenError` in every build; a key beside a `$value` that holds no token (`comment`) is let be.
+3. **Ordering & merging**: iterates `resolutionOrder`; selects the active context for each modifier, then deep-merges all token sources. Later items always win on conflict, **per path and per property**: a token given twice keeps the `$description` of the first where the second states none, and a `$value` is replaced whole, a composite's too, so a context that changes a shadow's blur writes the shadow. Only `$extensions` merge, key by key. The `$type` at the root of a source is first handed to the groups and tokens of that source, but for a group that has a type by `$extends`. A node that is then both a token and a group with a token in it, which DTCG forbids (§5.2), is an `InvalidTokenError` in every build; a key beside a `$value` that holds no token (`comment`) is let be.
 4. **Inheritance**: `$extends`, and a `$ref` in place of a token or a group, are read over the merged document ([below](#inheritance)). A document with none skips it.
 5. **Alias resolution**: `Resolver` delegates it to `DesignSystem` when `resolveToDesignSystem()` is called.
 
@@ -453,6 +453,7 @@ A group may take the tokens of another, `"$extends": "{button}"`, and a `{ "$ref
 - **After the order, never source by source.** The Resolver module merges the sources first, and the result behaves as one source. So a group may extend one that another set gives, and a context that changes `button.gap` changes what `button-small` inherits of it.
 - **An inherited token is a whole reference to the one it comes from.** Its value, the modifiers it depends on and the errors it gives are then those of any reference, in the builds, the chains and the adapters, and no answer needs a rule for it. It carries the `$type`, `$description`, `$deprecated` and `$extensions` its source has with every modifier at its default.
 - **What the group writes wins, token by token.** A token of its own replaces the inherited one whole, and takes only its type, when it states none. A value given in one context wins there, and the inherited one stands elsewhere. A local token stands where a group would come, and the reverse. Of two groups that give one token, the nearer wins: a `hover` that extends `{danger.rest}` in a `danger` that extends `{button}` takes `danger.rest.bg` before `button.hover.bg`.
+- **A type that comes with the other group wins over the one at the root of a source** (Format §6.7.3: the resolved group's own type, after extension, comes before a parent's). The root of a source is a parent, so its type reaches a group that extends another only where neither states one. A type the group states itself wins over both.
 - **One layer under the document.** The inherited tokens are the lowest set for the chains, and lie under the merged document for the builds. The property test compares the two over documents with inheritance.
 - **`$ref` for a group is `$extends`.** For a token, it is a whole reference, in the place where it is written, so a context may give another. It replaces the `$value` an earlier source gives, in the same set or context too.
 
@@ -465,8 +466,8 @@ Limits:
   where `theme` extends `base` and has its `bg` from it. The reference `{theme.bg}` is not.
 - **A `$ref` inside a `$value` is not read**, and neither is one that names another file in place of a token.
 - **A type the heir states for its group is for the tokens it writes itself.** An inherited token keeps the type of the
-  one it comes from, and nothing says that the two differ. A type at the root of a source counts as one the heir
-  states, since it is handed to the groups of the source.
+  one it comes from. The document loads, and `check()` lists the two groups in `mismatchedTypes`. It reads the types
+  with every modifier at its default, and one that only a context gives where there is none by default.
 - **An inherited token has no entry in `load`'s `origins`.** It is written in no file.
 
 ### Resolver Public Accessors
@@ -1062,10 +1063,9 @@ Completed items are in [decisions.md](./decisions.md#completed).
 - **A `$ref` inside a `$value` is not read.** It is stored as written and refused when it is read, with
   `UnresolvableReferenceError` and the reason `unsupported`. A `$ref` in place of a token names a token of the
   document, never another file.
-- **`$extends` cannot change with the context**, and a group that states another type than the one it extends is not
-  reported. See [Inheritance](#inheritance).
-- **A type handed down from the root of a source counts as one written there.** It beats the type an earlier source
-  gave the same group or token.
+- **`$extends` cannot change with the context.** See [Inheritance](#inheritance).
+- **A type handed down from the root of a source beats the one an earlier source gave the same group or token.** A
+  group that has a type by `$extends` is not handed one.
 - **A misspelt resolver document is recognised by what it holds**: a version of the format, a set with `sources`, a
   modifier with lists of them. One with none of these is read as tokens.
 - **The root font size is 16px.** A `rem` mixed with an absolute unit is stored in `rem` at that size, so

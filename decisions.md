@@ -1007,3 +1007,21 @@ Two more are refused when they are read, not when they load:
 - A `$value` inside `$extensions` was replaced whole. It is the vendor's, and merges as it did in 0.3.0.
 
 **What was measured.** 700 random documents with none of the new forms, 39,378 answers of every query and build, against 0.3.0: no difference. 7,000 random documents with them against a second reading of the format, written apart: where both give an answer, the only differences are at a name that is a token in one context and a group in another. lib refuses more than that reading does, for the limits in the specs.
+
+## Types and `$extends` (24 December 2026)
+
+**Status:** built, not released.
+
+**Where it comes from.** Answers 14a and 15a of house's `.reference/plans/workspace/plan-2026-12-24-questions.md`.
+
+- **14a. A type that comes by `$extends` wins over the one at the root of a source.** The standard puts the resolved group's own type, after extension, before a parent's (Format §6.7.3), and the root of a source is a parent. lib handed the type at the root to the group first, so a colour file with a group that extends a group of dimensions refused `{ "value": 2, "unit": "px" }` in it. A type the group states itself, in any source, wins over both. Where the other group has no type of its own, nor takes one, the root's stands as before.
+- **15a. `check()` lists a group that states another `$type` than the group it extends**, in the new list `mismatchedTypes`, with both groups and both types. The document loads as it did.
+
+**How.** The inheritance is read twice: once without the types at the roots, to know which groups have a type by extension, and then with those types handed to all the others.
+
+**Readings the answers left open**, each the one that says more:
+
+- The type of the extended group is its own, one it takes itself, or the nearest above it, up to the root of its source: that is the type its tokens have. The heir's is only one it states, so a group that merely stands in a colour file is not listed.
+- A group inside the one that extends is compared with the group whose tokens it takes: `small.hover` with `button.hover`.
+
+**What was measured.** 1,900 random documents, 236,031 answers of every query and build, the older lists of `check()` among them, against 0.4.0: 700 with neither a type at a root nor `$extends`, 700 with types at the roots only, 500 with `$extends` only. No difference, and no group listed. Then 500 with both, 38,256 answers, against 0.4.0 on the same document with each root's type written out by hand on the groups it reaches: no difference. `mismatchedTypes` against a second reading of the rule on those 500: the same in 499. In the last, a name with a `$type` and a `$value` in no context is read as an empty group, and is listed.

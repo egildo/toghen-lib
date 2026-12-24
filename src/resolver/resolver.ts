@@ -11,7 +11,7 @@
  */
 
 import { DesignSystem } from '../core/design-system.js';
-import { Collection, lookupName, type ModeModifier } from '../core/collection.js';
+import { Collection, lookupName, type Check, type ModeModifier } from '../core/collection.js';
 import { DesignToken, InvalidTokenError } from '../core/design-token.js';
 import {
   type ResolverDocument,
@@ -232,9 +232,11 @@ function deepMergeTokenStructures(
  * root of the merge it would reach the tokens of every source. One that states a type keeps it, and a token that is a
  * whole reference, or a `$ref` with no token beside it, takes the type of what it names.
  *
+ * @param reaches - Whether the type reaches the group of this name
+ *
  * ponytail: a type handed down is a type like any other, so it beats the one an earlier source gave the same key.
  */
-function handTypeDown(source: Record<string, any>): Record<string, any> {
+function handTypeDown(source: Record<string, any>, reaches: (name: string) => boolean): Record<string, any> {
   if (source.$type === undefined) return source;
   const { $type, ...rest } = source;
   const takes = (node: unknown) =>
@@ -243,7 +245,9 @@ function handTypeDown(source: Record<string, any>): Record<string, any> {
     !Array.isArray(node) &&
     !('$type' in node || ('$ref' in node && !Object.keys(node).some(isTokenName))) &&
     !isWholeReference((node as any).$value);
-  return Object.fromEntries(Object.entries(rest).map(([key, node]) => [key, isTokenName(key) && takes(node) ? { ...node, $type } : node]));
+  return Object.fromEntries(
+    Object.entries(rest).map(([key, node]) => [key, isTokenName(key) && reaches(key) && takes(node) ? { ...node, $type } : node]),
+  );
 }
 
 /** Freezes a value and everything in it. */
@@ -735,6 +739,8 @@ export class Resolver {
   /** Whether some source has a `$extends`, or a `$ref` in place of a token or a group: only then is there anything to inherit. */
   private inherits = false;
   private inheritanceCache?: Inheritance;
+  /** Whether the `$type` at the root of a source reaches its group of this name: not one that has a type by extension. */
+  private typeReaches: (name: string) => boolean = () => true;
 
   /**
    * What the document's groups inherit; `undefined` for a document that says nothing of the kind.
@@ -743,7 +749,25 @@ export class Resolver {
    */
   private inheritance(): Inheritance | undefined {
     if (!this.inherits) return undefined;
-    return (this.inheritanceCache ??= inherit(this.entries(), deepMergeTokenStructures));
+    if (!this.inheritanceCache) {
+      // Format 6.7.3: a group's own type, after extension, comes before its parent's, and the root of a source is a
+      // parent. So what the groups have without the types at the roots is read first.
+      this.typeReaches = () => false;
+      const { stated, layer } = inherit(this.entries(), deepMergeTokenStructures);
+      const extended = layer();
+      this.typeReaches = (name) => extended[name]?.$type === undefined;
+      this.inheritanceCache = inherit(this.entries(), deepMergeTokenStructures, stated);
+    }
+    return this.inheritanceCache;
+  }
+
+  /**
+   * The groups that state another `$type` than the group they extend, for {@link Collection.check}.
+   *
+   * @internal
+   */
+  public mismatchedTypes(): Check['mismatchedTypes'] {
+    return this.inheritance()?.mismatchedTypes ?? [];
   }
 
   /** Chains built on demand over the document's entries, the inherited tokens beneath them. */
@@ -1121,7 +1145,7 @@ export class Resolver {
     via: string[] = [],
   ): Record<string, any> {
     if (!isReferenceObject(source)) {
-      return handTypeDown(source);
+      return handTypeDown(source, this.typeReaches);
     }
 
     const pointer = source.$ref;
