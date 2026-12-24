@@ -7,7 +7,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Resolver } from '../../../../src/resolver/resolver.js';
 import { InvalidInputError, InvalidReferenceError } from '../../../../src/resolver/errors.js';
-import { CircularReferenceError, PathNotFoundError, UnresolvableReferenceError } from '../../../../src/core/design-token.js';
+import {
+  CircularReferenceError,
+  InvalidTokenError,
+  PathNotFoundError,
+  UnresolvableReferenceError,
+} from '../../../../src/core/design-token.js';
 import { doc, mod, px, set, srgb, tok } from './fixtures.js';
 
 describe('description-only override', () => {
@@ -384,6 +389,66 @@ describe("a chain's values in the shape lib stores", () => {
       dim: { value: hex('#000000', 0, 0, 0) },
     });
     assert.equal(r.contextsOf('label').chains.$value!.base, '#ffffff');
+  });
+});
+
+describe('a $type the default context changes', () => {
+  // The base shows only where every link falls through, so the type it is read as is the one it has there.
+  const white = srgb(1, 1, 1);
+  const base = set('base', tok('surface.fill', { $type: 'color', $value: white }));
+  const theme = mod('theme', { light: [tok('surface.fill', { $type: 'dimension', $value: '8px' })], dark: [{}] }, 'light');
+
+  it('reads the base as the type it is written with, and check() answers', () => {
+    const r = new Resolver(doc([base, theme]));
+    const { $value } = r.contextsOf('surface.fill').chains;
+    assert.deepEqual($value!.links[0].steps, { light: { value: px(8) }, dark: { value: white, base: true } });
+    assert.deepEqual($value!.base, white);
+    const check = r.resolveContextsToDesignSystem().getCollection('resolved')!.check();
+    assert.deepEqual([check.unresolvable, check.uncomputable, check.holes], [[], [], []]);
+  });
+
+  it('reads a step of a later link where the links in front of it fall through, for its generated path too', () => {
+    const tone = mod('tone', { plain: [{}], loud: [tok('surface.fill', { $value: '#000000' })] }, 'plain');
+    const r = new Resolver(doc([base, tone, theme]));
+    const steps = { plain: { value: white, base: true }, loud: { value: { ...srgb(0, 0, 0), hex: '#000000' } } };
+    assert.deepEqual(r.contextsOf('surface.fill').chains.$value!.links[1].steps, steps);
+    const generated = r.contextsOf('surface.fill~tone').chains.$value!;
+    assert.deepEqual([generated.links[0].steps, generated.base], [steps, white]);
+  });
+
+  it('gives the base the shape it has in its own context, where the type of the default would take it too', () => {
+    const r = new Resolver(
+      doc([
+        set('base', tok('label', { $type: 'string', $value: 'Inter, serif' })),
+        mod('theme', { light: [tok('label', { $type: 'fontFamily', $value: 'Menlo' })], dark: [{}] }, 'light'),
+      ]),
+    );
+    assert.equal(r.contextsOf('label').chains.$value!.base, 'Inter, serif');
+  });
+
+  it('reads a value at a context of a modifier with no default, where the type beneath it refuses the value', () => {
+    const size = { $type: 'dimension' };
+    const r = new Resolver(
+      doc([
+        set('base', tok('surface.fill', { $type: 'color', $value: '8px' })),
+        mod('density', { cosy: [tok('surface.fill', size)], compact: [tok('surface.fill', size)] }),
+      ]),
+    );
+    assert.deepEqual(r.contextsOf('surface.fill').chains.$value!.base, px(8));
+    assert.deepEqual(r.resolveAllToDesignSystem().getCollection('resolved')!.check().holes, []);
+  });
+
+  it('answers for a value refused only where two contexts meet, as a build of one modifier at a time does', () => {
+    // `loud` with `dark` is a color and refuses the size; no such mode is built.
+    const tone = mod('tone', { plain: [{}], loud: [tok('surface.fill', { $value: '4px' })] }, 'plain');
+    const r = new Resolver(doc([base, tone, theme]));
+    assert.deepEqual(r.contextsOf('surface.fill').chains.$value!.links[1].steps.loud, { value: px(4) });
+    assert.deepEqual(r.resolveContextsToDesignSystem().getCollection('resolved')!.check().uncomputable, []);
+  });
+
+  it('refuses a base its own type rejects', () => {
+    const bad = set('base', tok('surface.fill', { $type: 'color', $value: px(8) }));
+    assert.throws(() => new Resolver(doc([bad, theme])).contextsOf('surface.fill'), InvalidTokenError);
   });
 });
 

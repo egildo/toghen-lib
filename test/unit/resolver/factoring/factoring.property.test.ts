@@ -31,7 +31,7 @@ const CORPORA: { name: string; opts: GenOptions; partialsPossible: boolean; cell
     partialsPossible: false,
     cells: { compared: 51269, skipped: 0 },
   },
-  { name: 'inheritance', opts: { inherits: true }, partialsPossible: true, cells: { compared: 160716, skipped: 6859 } },
+  { name: 'inheritance', opts: { inherits: true }, partialsPossible: true, cells: { compared: 160728, skipped: 6865 } },
   {
     name: 'inheritance, no aliases',
     opts: { inherits: true, aliases: false },

@@ -1033,3 +1033,20 @@ Two more are refused when they are read, not when they load:
 - `check()` handed out the list `mismatchedTypes` that the resolver keeps, so a caller that changed it changed every later answer. It is a copy now, as the other lists are.
 - The list was made in a time that grew with the square of the number of groups. It is made in one pass.
 - The specs said that the type at the root of a source reaches a group that extends another only where neither states one. It reaches it wherever no type comes with the other group: over a type that the group states in an earlier source, it wins there as it does over that of any group. That is the limit written under *Known limitations*, and it stands.
+
+## Found in review: the type a chain's value is read as (24 December 2026)
+
+**Status:** built, not released. Found while answer 16a of house's `.reference/plans/workspace/plan-2026-12-24-questions.md` was reviewed in query.
+
+**The fault.** Where the default context gave a token another `$type` than the set beneath it, a dimension in `light` over a color in the base, `contextsOf()` threw `InvalidTokenError`, and `check()` with it, although every mode resolved. 0.4.0 does the same. The base took the type with every modifier at its default, by the ruling *a chain's values come in their stored shape*, and with `light` as the default the base is not read there at all: `light` gives a value of its own. A step of a later link had the same fault, for its type was taken with the links before it at their defaults. Where the wrong type took the value, the answer was silently in the wrong shape: a string `Inter, serif` as a `fontFamily` array.
+
+**The mend.** A value is read as the type it has where it is read: every link before it at a context that falls through, its default if that is one, else the first. The base step and the `base` of a chain now agree there.
+
+**Two cases found with it:**
+
+- A modifier with no default defines no type, by the same ruling, and no mode is without one of its contexts. Where every context gave the type and the one beneath refused the value, `contextsOf()` and `check()` threw. Now, where the type refuses the value, each such modifier is read at its first context. A value that was accepted stays as it was.
+- A build of one modifier at a time (`resolveContextsToDesignSystem()`) loads a document in which a value is refused only where two contexts meet. 0.4.0 answered for some of them, and they must go on working: there the type with the links before it at their defaults has the last word.
+
+**What was measured.** 28,000 random documents whose types change, half of them with few defaults, in both builds, against 0.4.0. The builds, `resolveToken()`, `valueAt()` and `dependsOn()`: no difference. `check()`: the same wherever 0.4.0 answered. `contextsOf()` answers wherever 0.4.0 did. Where every mode resolved, 0.4.0's `check()` threw in 492 of 11,119 builds of every combination, and in 475 of 6,742 of one modifier at a time; now in none and in 19. Of the values both give, in the documents the build of every combination loads, 666 differ. There 0.4.0's is the token's in no mode for 596, and for the other 70 in another mode than the one now taken. In 5,000 documents whose types do not change, no difference in any answer. The corpus "inheritance" of the seeded property test compares 12 cells more and skips 6 more: one token there, which `contextsOf()` refused, is now answered.
+
+**What is left.** The 19, and 18 more whose built modes do not all resolve, are documents that `resolveAllToDesignSystem()` refuses: a value is refused where two contexts meet, a mode that was not built. `check()` throws the error that names the token, as it did in 0.4.0.
