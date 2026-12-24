@@ -54,6 +54,24 @@ describe('parseCssColor: every CSS Color 4 spelling to its structured value', ()
     it(text, () => close(computed(text), expected));
   }
 
+  it('reads an alpha of none as transparent, and one left out as opaque', () => {
+    for (const color of [
+      'rgb(10 20 30',
+      'hsl(120 50% 50%',
+      'hwb(120 10% 20%',
+      'lab(50 20 30',
+      'oklch(0.7 0.1 200',
+      'color(display-p3 1 0 0',
+    ]) {
+      const opaque = computed(`${color})`);
+      assert.equal(opaque.alpha, undefined, color);
+      for (const none of [' / none)', '/none )', ' / NONE)'])
+        assert.deepEqual(computed(color + none), { ...opaque, alpha: 0 }, color + none);
+    }
+    assert.equal(computed('oklch(0.7 0.1 none)').alpha, undefined, 'a hue of none is no alpha');
+    assert.equal(computed('color-mix(in srgb, rgb(255 0 0 / none), rgb(255 0 0))').alpha, 0.5);
+  });
+
   it('reads a named colour in any case', () => {
     for (const text of ['rebeccapurple', 'RebeccaPurple', 'REBECCAPURPLE', ' rebeccapurple ']) {
       close(computed(text), { colorSpace: 'srgb', components: [0x66 / 255, 0x33 / 255, 0x99 / 255] });
