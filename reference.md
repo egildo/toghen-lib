@@ -10,8 +10,8 @@
 
 Every export answers a question of the core's question set ([specs.md](./specs.md#the-questions-the-core-answers)),
 is the shape of such an answer, or is the error it gives. The exports removed on 21 October 2026 are listed at the
-end, under [Removed exports](#removed-exports), each with what to ask instead. What loaded in 0.2.2 and is refused since
-0.3.0 is under [Documents that no longer load](#documents-that-no-longer-load).
+end, under [Removed exports](#removed-exports), each with what to ask instead. What loaded before and is refused since
+0.3.0 or 0.4.0 is under [Documents that no longer load](#documents-that-no-longer-load).
 
 The package also ships its running example: `@toghen/lib/example/*` names a file of the `example/` folder, for instance `import.meta.resolve('@toghen/lib/example/ds.resolver.json')`.
 
@@ -1876,6 +1876,6 @@ answered a question no consumer asked, or answered one the core answers another 
 ## Documents that no longer load
 
 Version 0.3.0 refuses some documents that 0.2.2 loaded. The list, and the values that changed without an error, are in
-[decisions.md](./decisions.md#fixed-what-the-review-of-december-2026-found-in-the-core-23-december-2026). The next
-version refuses some more, and replaces a `$value` whole where it merged one: that list is in
+[decisions.md](./decisions.md#fixed-what-the-review-of-december-2026-found-in-the-core-23-december-2026). Version
+0.4.0 refuses some more, and replaces a `$value` whole where it merged one: that list is in
 [decisions.md](./decisions.md#ruled-what-lib-reads-and-what-it-refuses-24-december-2026) too.

@@ -303,7 +303,7 @@ In a test, `read` can serve files from a `Map`. In a tool with no filesystem, it
 
 `load()` accepts a fragment (`./primitives.tokens.json#/color`) to take part of a file. A resolver document can also build on another one, by naming its sets or modifiers. Write `load()`'s result to a file to give a tool that cannot read files one self-contained document. See [`load`](./reference.md#loadentry-options-promiseloadresult).
 
-If a document that loaded before 0.3.0 is refused now, see [Documents that no longer load](./reference.md#documents-that-no-longer-load).
+If a document that loaded in an older version is refused now, see [Documents that no longer load](./reference.md#documents-that-no-longer-load).
 
 ## Write a group from another
 
