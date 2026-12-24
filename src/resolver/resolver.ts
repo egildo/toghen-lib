@@ -26,6 +26,7 @@ import {
 } from './types.js';
 import { ResolverValidationError, InvalidInputError, InvalidReferenceError } from './errors.js';
 import { referencesIn } from '../core/alias.js';
+import { isTokenName, isWholeReference } from '../core/alias-syntax.js';
 import { PathNotFoundError } from '../core/design-token.js';
 import { ChainIndex, LEAF_PROPERTIES, type Entry, type LeafProperty, type TokenContexts } from './chains.js';
 
@@ -162,6 +163,25 @@ function deepMergeTokenStructures(base: Record<string, any>, incoming: Record<st
   }
 
   return result;
+}
+
+/**
+ * A source with the `$type` at its root handed to its own top-level groups and tokens, before sources merge: at the
+ * root of the merge it would reach the tokens of every source. One that states a type keeps it, and a token that is a
+ * whole reference, or a `$ref`, takes the type of what it names.
+ *
+ * ponytail: a type handed down is a type like any other, so it beats the one an earlier source gave the same key.
+ */
+function handTypeDown(source: Record<string, any>): Record<string, any> {
+  if (source.$type === undefined) return source;
+  const { $type, ...rest } = source;
+  const takes = (node: unknown) =>
+    typeof node === 'object' &&
+    node !== null &&
+    !Array.isArray(node) &&
+    !('$type' in node || '$ref' in node) &&
+    !isWholeReference((node as any).$value);
+  return Object.fromEntries(Object.entries(rest).map(([key, node]) => [key, isTokenName(key) && takes(node) ? { ...node, $type } : node]));
 }
 
 /** Freezes a value and everything in it. */
@@ -995,8 +1015,7 @@ export class Resolver {
     via: string[] = [],
   ): Record<string, any> {
     if (!isReferenceObject(source)) {
-      // Inline DTCG token object — use as-is
-      return source as Record<string, any>;
+      return handTypeDown(source);
     }
 
     const pointer = source.$ref;

@@ -214,7 +214,8 @@ export async function load(given: string | string[], { read, name, overrides }: 
     }
     // A fragment's members land at the root of the merge, as a set's do.
     recordOrigins(tokens as Record<string, unknown>, location, origins);
-    const inlined = { ...(tokens as Record<string, unknown>), ...siblings };
+    const $type = typeAbove(target as Record<string, unknown>, fragment);
+    const inlined = { ...($type === undefined ? {} : { $type }), ...(tokens as Record<string, unknown>), ...siblings };
     sourceFile.set(inlined, location);
     return inlined;
   };
@@ -310,6 +311,15 @@ export async function load(given: string | string[], { read, name, overrides }: 
     overrides: { hash: fnv1a64(JSON.stringify(sorted)), unused: keys.filter((key) => !used.has(key)) },
     collisions,
   };
+}
+
+/** The `$type` the group a fragment names has: its own, or the nearest one on the way down to it. */
+function typeAbove(file: Record<string, unknown>, fragment: string): unknown {
+  for (let at = fragment; at !== ''; at = at.slice(0, at.lastIndexOf('/'))) {
+    const type = resolveJsonPointer(file, `#${at}`).$type;
+    if (type !== undefined) return type;
+  }
+  return file.$type;
 }
 
 /** A `$value` as written, as one string: its JSON with every object's keys sorted. */

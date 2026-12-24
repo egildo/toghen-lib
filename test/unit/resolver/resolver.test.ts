@@ -1430,6 +1430,62 @@ describe('Resolver — what it gives out shares nothing with the document', () =
 // A set whose sources refer back to it (Resolver §4.2: reference objects MUST NOT be circular)
 // ---------------------------------------------------------------------------
 
+describe('Resolver — a $type at the root of a source', () => {
+  const sources = (...list: object[]) =>
+    new Resolver({ version: '2025-11-01', name: 'ds', sets: { base: { sources: list } }, resolutionOrder: [{ $ref: '#/sets/base' }] });
+
+  it('is the type of its own tokens, and of no other source', () => {
+    const r = sources(
+      { $type: 'dimension', gap: { $value: '8px' }, space: { md: { $value: '16px' } } },
+      { $type: 'color', ink: { $value: srgb(0, 0, 0) } },
+      { note: { $value: '8px' } },
+    );
+    const system = r.resolveToDesignSystem();
+    assert.deepEqual(system.resolveValue('ds.gap'), px(8));
+    assert.deepEqual(system.resolveValue('ds.space.md'), px(16));
+    assert.equal(system.resolveToken('ds.ink')!.$type, 'color');
+    assert.equal(system.resolveToken('ds.note')!.$type, '');
+    assert.deepEqual(r.valueAt('space.md'), px(16));
+    assert.equal('$type' in r.resolve(), false, 'the root of the merge says nothing of tokens of other sources');
+  });
+
+  it('refuses a value it cannot read', () => {
+    assert.throws(
+      () => sources({ $type: 'color', ink: { $value: 'not a colour' } }).resolveToDesignSystem(),
+      /'not a colour' cannot be computed/,
+    );
+  });
+
+  it('gives way to a $type below it and to the type of what a token refers to', () => {
+    const system = sources({
+      $type: 'dimension',
+      ink: { $type: 'color', $value: srgb(0, 0, 0) },
+      text: { $value: '{ink}' },
+      tint: { $type: 'color', a: { $value: srgb(1, 1, 1) } },
+    }).resolveToDesignSystem();
+    for (const path of ['ink', 'text', 'tint.a']) assert.equal(system.resolveToken(`ds.${path}`)!.$type, 'color', path);
+  });
+
+  it('is read in a context of a modifier too', () => {
+    const r = new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      modifiers: {
+        density: {
+          default: 'regular',
+          contexts: {
+            regular: [{ $type: 'dimension', gap: { $value: '8px' } }],
+            compact: [{ $type: 'dimension', gap: { $value: '4px' } }],
+          },
+        },
+      },
+      resolutionOrder: [{ $ref: '#/modifiers/density' }],
+    });
+    assert.deepEqual(r.contextsOf('gap').chains.$value!.links[0].steps.compact, { value: px(4) });
+    assert.deepEqual(r.resolveAllToDesignSystem().resolveValue('ds.gap', 'compact'), px(4));
+  });
+});
+
 describe('Resolver — a set whose sources refer back to it', () => {
   const GAP = { $type: 'dimension', $value: { value: 4, unit: 'px' } };
 

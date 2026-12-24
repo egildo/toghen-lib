@@ -120,7 +120,50 @@ describe('load', () => {
       }),
     );
     const resolved = new Resolver(document).resolve();
-    assert.deepEqual(Object.keys(resolved), ['$type', 'ink']);
+    assert.deepEqual(Object.keys(resolved), ['ink']);
+    assert.equal(resolved.ink.$type, 'color', 'the type of the group the fragment names is on its members');
+  });
+
+  describe('the $type above a fragment', () => {
+    const PARTS = {
+      color: { $type: 'color', brand: { ink: { $value: '#111111' }, wrong: { deep: { $value: 'not a colour' } } } },
+      size: { $type: 'dimension', md: { $value: { value: 8, unit: 'px' } }, sm: { $value: '4px' } },
+    };
+    const loaded = async (...sources: object[]) =>
+      new Resolver(
+        (
+          await load(
+            'r.json',
+            files({
+              'r.json': { version: '2025-11-01', name: 'ds', sets: { s: { sources } }, resolutionOrder: [{ $ref: '#/sets/s' }] },
+              'p.json': PARTS,
+              'whole.json': { $type: 'dimension', gap: { $value: '2px' } },
+            }),
+          )
+        ).document,
+      );
+
+    it('reaches the tokens of a group it does not name, and refuses a value of another type', async () => {
+      const r = await loaded({ $ref: 'p.json#/color/brand' });
+      assert.throws(() => r.resolveToDesignSystem(), /'not a colour' cannot be computed/);
+      assert.deepEqual(r.valueAt('ink'), {
+        colorSpace: 'srgb',
+        components: [0.06666666666666667, 0.06666666666666667, 0.06666666666666667],
+        hex: '#111111',
+      });
+    });
+
+    it('is each fragment its own, when two meet in one set, and that of a whole file too', async () => {
+      const system = (await loaded({ $ref: 'p.json#/size' }, { $ref: 'whole.json' }, { a: { $value: '4px' } })).resolveToDesignSystem();
+      assert.deepEqual(system.resolveValue('ds.sm'), { value: 4, unit: 'px' });
+      assert.deepEqual(system.resolveValue('ds.gap'), { value: 2, unit: 'px' });
+      assert.equal(system.resolveValue('ds.a'), '4px', 'a source with no type keeps none');
+    });
+
+    it('gives way to one written beside the $ref', async () => {
+      const r = await loaded({ $ref: 'p.json#/size', $type: 'string' });
+      assert.equal(r.resolve().sm.$type, 'string');
+    });
   });
 
   it('follows file references in inline items of the resolution order', async () => {

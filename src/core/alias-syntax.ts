@@ -188,6 +188,14 @@ export function extractReferencePaths(value: unknown): string[] {
 }
 
 /**
+ * Whether a key names a token or a group, rather than an attribute: any name that does not start with `$`, and
+ * `$root`, the token a group holds for itself (the format calls it a root token).
+ *
+ * @internal
+ */
+export const isTokenName = (key: string): boolean => key === '$root' || !key.startsWith('$');
+
+/**
  * Splits a reference path into segments, rejecting shapes that can never name
  * a token.
  *
