@@ -151,7 +151,8 @@ export class DesignSystem {
    *   A member is not a token: `resolveToken()` does not see it.
    *
    * @param path - Full lookup path (format: "collectionName.tokenPath[.member...]")
-   * @param mode - The mode to resolve in (defaults to 'default')
+   * @param mode - The mode to resolve in; left out, the collection's default. `'default'` is the mode of that name
+   *   where there is one, and otherwise the default mode
    * @returns The fully resolved value of the token, or of the member the path names
    *
    * @throws {PathNotFoundError} When the path format is invalid, no token is found,
@@ -193,7 +194,7 @@ export class DesignSystem {
    * // designSystem.resolveValue('colors.circular1'); // Throws CircularReferenceError
    * ```
    */
-  public resolveValue(path: string, mode = 'default'): any {
+  public resolveValue(path: string, mode?: string): any {
     const { collection, tokenPath, resolveMode } = this.locate(path, mode);
 
     // A token cannot contain tokens, so the first prefix that is
@@ -229,7 +230,7 @@ export class DesignSystem {
    * Order is document order of members, depth-first. A literal makes none.
    *
    * @param path - Lookup path of a token (format: "collectionName.tokenPath")
-   * @param mode - The mode to read (defaults to 'default'), respected exactly as
+   * @param mode - The mode to read (defaults to the collection's default), respected exactly as
    *   `resolveValue()` respects it
    * @returns The references, possibly none
    *
@@ -244,7 +245,7 @@ export class DesignSystem {
    * system.referencesOf('ds.color.brand');     // []
    * ```
    */
-  public referencesOf(path: string, mode = 'default'): TokenReference[] {
+  public referencesOf(path: string, mode?: string): TokenReference[] {
     const { collection, tokenPath, resolveMode } = this.locate(path, mode);
     const token = collection.getToken(tokenPath, resolveMode);
     if (!token) {
@@ -268,7 +269,7 @@ export class DesignSystem {
    * ```
    */
   public cssPropertyNameOf(path: string): string {
-    const { collection, tokenPath } = this.locate(path, 'default');
+    const { collection, tokenPath } = this.locate(path);
     if (collection.getNodeKind(tokenPath) !== 'token') {
       throw new PathNotFoundError(`Token '${tokenPath}' not found in collection '${collection.name}'.`);
     }
@@ -306,7 +307,7 @@ export class DesignSystem {
    * token's `$value`. See `resolveValue()` for why the two differ.
    *
    * @param path - Full lookup path
-   * @param mode - Requested mode, or `'default'` for the collection's own default
+   * @param mode - Requested mode; left out, the collection's own default
    * @returns The collection, the path within it, and a concrete mode
    *
    * @throws {PathNotFoundError} When the path has no collection segment
@@ -314,7 +315,7 @@ export class DesignSystem {
    *
    * @private
    */
-  private locate(path: string, mode: string): { collection: Collection; tokenPath: string; resolveMode: string } {
+  private locate(path: string, mode?: string): { collection: Collection; tokenPath: string; resolveMode: string } {
     const parts = this.lookupPath(path).split('.');
     if (parts.length < 2) {
       // Adjusted for collection.token format
@@ -329,7 +330,9 @@ export class DesignSystem {
       throw new CollectionNotFoundError(`Collection '${collectionName}' not found.`);
     }
 
-    const resolveMode = mode === 'default' ? collection.getDefaultMode() : mode;
+    // `'default'` is the mode of that name where there is one, and otherwise the default mode.
+    const omitted = mode === undefined || (mode === 'default' && !collection.getModes().includes(mode));
+    const resolveMode = omitted ? collection.getDefaultMode() : mode;
     return { collection, tokenPath, resolveMode };
   }
 
@@ -343,7 +346,7 @@ export class DesignSystem {
    *   collection or the token is not there
    * @throws {InvalidTokenError} When the resolved value cannot be computed for its type
    */
-  public resolveToken(path: string, mode = 'default'): DesignToken | null {
+  public resolveToken(path: string, mode?: string): DesignToken | null {
     // Only a *lookup* miss yields null — that is what the `| null` return type
     // has always meant. Resolution failures (a dangling or circular reference,
     // an uninterpolatable value) are deliberately allowed to propagate: folding
