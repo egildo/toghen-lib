@@ -223,9 +223,10 @@ export class ChainIndex {
    * A `$value` chain from link `from` on, in the shape lib stores, each value for the token's own type where it is
    * read; a reference stays as written. A value past a link is read only where that link falls through, so the type is
    * taken with every link in front of the value at its default if that falls through, else at the first context that
-   * does. Where that type refuses the value, two others may take it, in this order: the type with each modifier that has
-   * no default at its first context, since no mode leaves one out; and the type with the links in front at their
-   * defaults, since a build of one modifier at a time never reads the value where they fall through.
+   * does and gives the type the defaults give, else at the first that does. Where that type refuses the value, two
+   * others may take it, in this order: the type with each modifier that has no default at its first context, since no
+   * mode leaves one out; and the type with the links in front at their defaults, since a build of one modifier at a
+   * time never reads the value where they fall through.
    */
   private stored(token: string, chain: Chain, from: number): Chain {
     const segs = token.split('.');
@@ -252,7 +253,8 @@ export class ChainIndex {
         links.push({ ...l, steps: Object.fromEntries(steps) });
       }
       const falls = Object.keys(l.steps).filter((c) => !('value' in l.steps[c]) || 'base' in l.steps[c]);
-      at.set(l.modifier, falls.find((c) => c === defaults.get(l.modifier)) ?? falls[0]);
+      const alike = (c: string) => this.typeAt(segs, new Map([...at, [l.modifier, c]])) === this.typeAt(segs, defaults);
+      at.set(l.modifier, falls.find((c) => c === defaults.get(l.modifier)) ?? falls.find(alike) ?? falls[0]);
     }
     const base = chain.base === undefined ? undefined : norm(chain.base);
     return { ...chain, links, base, holes: holesOf(links, base !== undefined) };

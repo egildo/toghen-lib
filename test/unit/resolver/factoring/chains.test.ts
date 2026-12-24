@@ -426,6 +426,20 @@ describe('a $type the default context changes', () => {
     assert.equal(r.contextsOf('label').chains.$value!.base, 'Inter, serif');
   });
 
+  it('gives the base the shape of the default type where some context shows it as that, as 0.4.0 did', () => {
+    const light = tok('label', { $type: 'fontFamily', $value: 'Menlo' });
+    const print = tok('label', { $type: 'fontFamily' });
+    const r = new Resolver(
+      doc([
+        set('base', tok('label', { $type: 'string', $value: 'Inter, serif' })),
+        mod('theme', { light: [light], dark: [{}], print: [print] }, 'light'),
+      ]),
+    );
+    const { links, base } = r.contextsOf('label').chains.$value!;
+    assert.deepEqual(links[0].steps.dark, { value: 'Inter, serif', base: true });
+    assert.deepEqual([links[0].steps.print, base], [{ value: ['Inter', 'serif'], base: true }, ['Inter', 'serif']]);
+  });
+
   it('reads a value at a context of a modifier with no default, where the type beneath it refuses the value', () => {
     const size = { $type: 'dimension' };
     const r = new Resolver(
@@ -436,6 +450,39 @@ describe('a $type the default context changes', () => {
     );
     assert.deepEqual(r.contextsOf('surface.fill').chains.$value!.base, px(8));
     assert.deepEqual(r.resolveAllToDesignSystem().getCollection('resolved')!.check().holes, []);
+  });
+
+  it('reads the base at the context of each link that shows it: the default, one with the type of the defaults, the first', () => {
+    const label = (node: object) => [tok('label', node)];
+    const light = label({ $type: 'fontFamily', $value: 'Menlo' });
+    const baseOf = ($value: string, ...modifiers: object[]) =>
+      new Resolver(doc([set('base', tok('label', { $type: 'string', $value })), ...modifiers])).contextsOf('label').chains.$value!.base;
+    const size = label({ $type: 'dimension' });
+    const own = label({ $value: 'own' });
+    // `dark` is the only context of theme that shows the base, and gives it a type
+    assert.deepEqual(baseOf('8px', mod('theme', { light, dark: size }, 'light')), px(8));
+    // tone falls through at its default, so `loud` has no say though it comes first
+    const theme = mod('theme', { light, dark: [{}] }, 'light');
+    assert.equal(baseOf('8px', mod('tone', { loud: size, plain: [{}], big: own }, 'plain'), theme), '8px');
+    // tone does not: `kin` gives the type the defaults give, `loud` does not
+    const tone = mod('tone', { big: own, loud: label({ $type: 'string' }), kin: label({ $type: 'fontFamily' }) }, 'big');
+    assert.deepEqual(baseOf('Inter, serif', tone, theme), ['Inter', 'serif']);
+    // a modifier with no default defines no type, unless the type beneath it refuses the value
+    const density = mod('density', { cosy: size, compact: size });
+    assert.equal(baseOf('8px', density, theme), '8px');
+    const color = set('over', tok('label', { $type: 'color' }));
+    assert.deepEqual(baseOf('8px', color, density, theme), px(8));
+  });
+
+  it('lists the holes of a generated path from its own link on', () => {
+    const r = new Resolver(
+      doc([
+        mod('tone', { plain: [{}], loud: [tok('gap', { $type: 'dimension', $value: '4px' })] }, 'plain'),
+        mod('theme', { light: [tok('gap', { $type: 'dimension', $value: '8px' })], dark: [{}] }, 'light'),
+      ]),
+    );
+    assert.deepEqual(r.contextsOf('gap').chains.$value!.holes, [{ theme: 'dark', tone: 'plain' }]);
+    assert.deepEqual(r.contextsOf('gap~tone').chains.$value!.holes, [{ tone: 'plain' }]);
   });
 
   it('answers for a value refused only where two contexts meet, as a build of one modifier at a time does', () => {
