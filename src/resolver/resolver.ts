@@ -184,8 +184,16 @@ function shallowMerge<T extends Record<string, any>>(base: T, override: Partial<
  *   earlier one key by key: a context that sets only `$description` leaves the
  *   earlier `$value`, and `$extensions` merge member by member. A `$value` is
  *   replaced whole, whatever its shape, and so are arrays and scalars.
+ * - Inside `$extensions` every name is a vendor's, `$value` too, and merges.
+ * - Of two sources of one set or context, a `$ref` in the later replaces the `$value` of the earlier, with its `$type`.
+ *
+ * @param within - What the two are: trees of tokens, two sources of one set or context, or `$extensions`
  */
-function deepMergeTokenStructures(base: Record<string, any>, incoming: Record<string, any>): Record<string, any> {
+function deepMergeTokenStructures(
+  base: Record<string, any>,
+  incoming: Record<string, any>,
+  within: 'tokens' | 'sources' | 'extensions' = 'tokens',
+): Record<string, any> {
   const result: Record<string, any> = { ...base };
 
   for (const [key, incomingVal] of Object.entries(incoming)) {
@@ -195,7 +203,7 @@ function deepMergeTokenStructures(base: Record<string, any>, incoming: Record<st
 
     // Both sides are plain objects → recurse, but never into a `$value`: a value is one thing
     if (
-      key !== '$value' &&
+      (key !== '$value' || within === 'extensions') &&
       baseVal !== null &&
       typeof baseVal === 'object' &&
       !Array.isArray(baseVal) &&
@@ -203,7 +211,12 @@ function deepMergeTokenStructures(base: Record<string, any>, incoming: Record<st
       typeof incomingVal === 'object' &&
       !Array.isArray(incomingVal)
     ) {
-      merged = deepMergeTokenStructures(baseVal as Record<string, any>, incomingVal as Record<string, any>);
+      let under = baseVal as Record<string, any>;
+      if (within === 'sources' && '$ref' in incomingVal && !('$value' in incomingVal) && '$value' in under) {
+        const { $value, $type, ...rest } = under;
+        under = rest;
+      }
+      merged = deepMergeTokenStructures(under, incomingVal as Record<string, any>, key === '$extensions' ? 'extensions' : within);
     } else {
       // Scalar, array, or leaf token — incoming wins
       merged = incomingVal;
@@ -217,7 +230,7 @@ function deepMergeTokenStructures(base: Record<string, any>, incoming: Record<st
 /**
  * A source with the `$type` at its root handed to its own top-level groups and tokens, before sources merge: at the
  * root of the merge it would reach the tokens of every source. One that states a type keeps it, and a token that is a
- * whole reference, or a `$ref`, takes the type of what it names.
+ * whole reference, or a `$ref` with no token beside it, takes the type of what it names.
  *
  * ponytail: a type handed down is a type like any other, so it beats the one an earlier source gave the same key.
  */
@@ -228,7 +241,7 @@ function handTypeDown(source: Record<string, any>): Record<string, any> {
     typeof node === 'object' &&
     node !== null &&
     !Array.isArray(node) &&
-    !('$type' in node || '$ref' in node) &&
+    !('$type' in node || ('$ref' in node && !Object.keys(node).some(isTokenName))) &&
     !isWholeReference((node as any).$value);
   return Object.fromEntries(Object.entries(rest).map(([key, node]) => [key, isTokenName(key) && takes(node) ? { ...node, $type } : node]));
 }
@@ -367,7 +380,7 @@ export class Resolver {
       const wanted = normalizedInput[entry.name] ?? entry.default?.toLowerCase();
       return entry.contexts[Object.keys(entry.contexts).find((context) => context.toLowerCase() === wanted)!];
     });
-    const doc = ordered.reduce(deepMergeTokenStructures, {});
+    const doc = ordered.reduce((a, b) => deepMergeTokenStructures(a, b), {});
     // `doc` twice: first for the order of the keys, its own before the inherited, then for its values to win.
     return deepMergeTokenStructures(deepMergeTokenStructures(doc, inheritance.layer(doc)), doc);
   }
@@ -746,7 +759,7 @@ export class Resolver {
           ? [{ ...first, struct: deepMergeTokenStructures(layer, first.struct) }, ...rest]
           : [{ kind: 'set', name: '$extends', struct: layer }, ...entries];
     }
-    return (this.chainIndexCache = new ChainIndex(entries, deepMergeTokenStructures, {
+    return (this.chainIndexCache = new ChainIndex(entries, (a, b) => deepMergeTokenStructures(a, b, 'extensions'), {
       collection: lookupName(this.doc.name ?? 'resolved'),
       mode: (contexts) => this.getModeName(contexts),
     }));
@@ -1056,7 +1069,7 @@ export class Resolver {
 
     for (const source of set.sources) {
       const tokens = this.resolveTokenSource(source, 'set', undefined, via);
-      result = deepMergeTokenStructures(result, tokens);
+      result = deepMergeTokenStructures(result, tokens, 'sources');
     }
 
     return result;
@@ -1086,7 +1099,7 @@ export class Resolver {
 
     for (const source of sources) {
       const tokens = this.resolveTokenSource(source, 'modifier', modifierName);
-      result = deepMergeTokenStructures(result, tokens);
+      result = deepMergeTokenStructures(result, tokens, 'sources');
     }
 
     return result;

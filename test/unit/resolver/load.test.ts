@@ -511,6 +511,7 @@ describe('load refuses, naming the reference and the file', () => {
       assert.rejects(load(entry, files(all)), { name: 'ResolverValidationError', message });
     await refused('r.json', { 'r.json': { ...rest, resolutionorder: resolutionOrder } }, /"r\.json".*"resolutionOrder".*"resolutionorder"/);
     await refused('r.json', { 'r.json': rest }, /"r\.json".*"resolutionOrder"/);
+    await refused('r.json', { 'r.json': { version: '2025.10', set: rest.sets } }, /"set": is it misspelt/);
     // By what it holds, with no version either; and the file a reference names, as the entry.
     await refused('r.json', { 'r.json': { sets: rest.sets } }, /"resolutionOrder"/);
     await refused('r.json', { 'r.json': { modifiers: { theme: { contexts: { light: [], dark: [] } } } } }, /"resolutionOrder"/);

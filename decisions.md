@@ -993,3 +993,17 @@ Two more are refused when they are read, not when they load:
 **What was not measured.** The suites of postcss, query and figma against this build: they expect what these rulings change, and are mended after it. Whether Figma takes a variable name with `$root` in it. No document from outside this repository was read.
 
 **Limits left**, all under *Known limitations* and [Inheritance](./specs.md#inheritance) in the specs: a `$ref` inside a `$value` stays refused; `$extends` names the same group in every context; `color-mix()` reads an alpha of `none` as 0; the three `color-mix()` cases of 23 December stay as they were.
+
+## Found in review: what a group inherits (24 December 2026)
+
+**Status:** built, not released. Faults of the entry above, each with a test that failed before its repair:
+
+- Where a group extends another and a group in it extends a third, the farther one could win, in a token and in `$type`, `$description` and `$extensions`. The nearer wins.
+- A `$ref` given over the `$value` of an earlier source of the same set or context was passed over. It replaces it.
+- A `$ref` to a token of a group that extends the one it stands in was refused as a circle. It is read, but for one to a token that group only inherits.
+- A token vanished without a word where a name is a token in one context and a group in another. The document is refused by name, and so is a `$extends` beside a `$ref`, whose tokens were lost.
+- A `$ref` of one context that names nothing said that a group must extend the same group in every context. It says that it names nothing.
+- The tokens beside a `$ref` to a group had no type from the root of their source, so `4px` stayed a string.
+- A `$value` inside `$extensions` was replaced whole. It is the vendor's, and merges as it did in 0.3.0.
+
+**What was measured.** 700 random documents with none of the new forms, 39,378 answers of every query and build, against 0.3.0: no difference. 7,000 random documents with them against a second reading of the format, written apart: where both give an answer, the only differences are at a name that is a token in one context and a group in another. lib refuses more than that reading does, for the limits in the specs.

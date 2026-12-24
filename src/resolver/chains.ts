@@ -119,7 +119,7 @@ export class ChainIndex {
   private readonly reaching = new Map<string, Set<string>>();
 
   /**
-   * @param merge the resolver's own merge, so a partial composite is judged by what the resolver does
+   * @param merge the resolver's own merge of `$extensions`, so a partial composite is judged by what the resolver does
    * @param where the collection a build of the document is named, and the mode it names a combination; an error names them
    */
   constructor(

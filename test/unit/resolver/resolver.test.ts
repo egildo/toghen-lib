@@ -481,6 +481,19 @@ describe('Resolver — ordering and merging', () => {
     assert.deepEqual(result.colors.background.$value, srgb(0, 0, 0));
   });
 
+  it('merges a $value a vendor keeps in $extensions, as all else there', () => {
+    const x = (vendor: object, value?: object) => ({ x: { ...value, $extensions: { 'org.example': { $value: vendor } } } });
+    const r = new Resolver({
+      version: '2025-11-01',
+      resolutionOrder: [
+        { type: 'set', name: 'a', sources: [x({ p: 1, q: 1 }, { $type: 'dimension', $value: { value: 1, unit: 'px' } })] },
+        { type: 'modifier', name: 'm', default: 'off', contexts: { off: [], on: [x({ q: 2 })] } },
+      ],
+    });
+    assert.deepEqual(r.resolve({ m: 'on' }).x.$extensions, { 'org.example': { $value: { p: 1, q: 2 } } });
+    assert.equal(r.contextsOf('x').nonFactorable.length, 1);
+  });
+
   it('groups tokens are deep-merged across sets, not replaced wholesale', () => {
     const resolver = new Resolver({
       version: '2025-11-01',
