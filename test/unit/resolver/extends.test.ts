@@ -167,6 +167,12 @@ describe('$extends', () => {
     );
   });
 
+  it('refuses no token of its own for a name the other group only describes', () => {
+    const one = { $type: 'dimension', $value: px(1) };
+    const r = of({ b: { x: { $description: 'none yet' }, y: one }, a: { $extends: '{b}' } }, { a: { x: one } });
+    assert.deepEqual(paths(r, 'dark').sort(), ['a.x', 'a.y', 'b.y']);
+  });
+
   it('takes the nearer of two groups that give one token', () => {
     const one = (n: number) => ({ $type: 'dimension', $value: px(n) });
     const r = of({ q: { x: { t: one(1), u: one(2) } }, t: { t: one(3) }, p: { $extends: '{q}', x: { $extends: '{t}' } } });

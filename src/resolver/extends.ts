@@ -206,7 +206,8 @@ export function inherit(entries: Entry[], merge: (a: Rec, b: Rec) => Rec): Inher
       if (isToken(from) ? children(here).length > 0 : isToken(here)) {
         const says = (node: unknown) =>
           isToken(from) ? isPlain(node) && children(node).length > 0 : isToken(node) || own(node, '$ref') !== undefined;
-        if (says(at(written, path)) && !always(path, says)) refuseMixed(path);
+        // One that only says a $description, say, is neither.
+        if (holdsToken(isToken(from) ? here : from) && says(at(written, path)) && !always(path, says)) refuseMixed(path);
         return;
       }
       // A nearer group gave it already.
