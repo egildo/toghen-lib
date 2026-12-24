@@ -214,14 +214,14 @@ describe('the document-wide check', () => {
         base: {
           sources: [
             {
-              shadow: { $type: 'shadow', $value: { color: srgb(0), offsetX: px(0), offsetY: px(2), blur: px(4), spread: px(0) } },
+              gap: { $type: 'dimension', $value: px(4), $extensions: { 'org.example': { step: 1, note: 'gap' } } },
               ok: color(1),
             },
           ],
         },
       },
       modifiers: {
-        elevation: { default: 'low', contexts: { low: [], high: [{ shadow: { $value: { blur: px(12) } } }] } },
+        elevation: { default: 'low', contexts: { low: [], high: [{ gap: { $extensions: { 'org.example': { step: 2 } } } }] } },
         theme: { default: 'light', contexts: { light: [], dark: [{ night: color(0.1) }] } },
       },
       resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/elevation' }, { $ref: '#/modifiers/theme' }],
@@ -234,7 +234,7 @@ describe('the document-wide check', () => {
     ]);
     assert.deepEqual(
       found.nonFactorable.map((n) => [n.path, n.property]),
-      [['shadow', '$value']],
+      [['gap', '$extensions']],
     );
   });
 

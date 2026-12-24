@@ -31,22 +31,63 @@ describe('description-only override', () => {
   });
 });
 
-describe('partial composite override', () => {
+describe('a $value a context gives', () => {
+  const card = { offsetX: px(0), offsetY: px(2), blur: px(4), color: srgb(0, 0, 0) };
+  const under = (type: string, base: unknown, over: unknown) =>
+    new Resolver(
+      doc([
+        set('base', tok('t.x', { $value: base, $type: type })),
+        mod('m', { plain: [{}], other: [tok('t.x', { $value: over })] }, 'plain'),
+      ]),
+    );
+
+  it('replaces the one beneath whole: a colour keeps neither the alpha nor the hex it had', () => {
+    const r = under('color', { ...srgb(1, 1, 1), alpha: 0.5, hex: '#ffffff' }, srgb(0, 0, 0));
+    assert.deepEqual((r.resolve({ m: 'other' }) as any).t.x.$value, srgb(0, 0, 0));
+    assert.deepEqual(r.valueAt('t.x', { m: 'other' }), srgb(0, 0, 0));
+    const c = r.contextsOf('t.x');
+    assert.deepEqual(c.nonFactorable, []);
+    assert.deepEqual(c.chains.$value!.links[0].steps.other, { value: srgb(0, 0, 0) });
+    assert.deepEqual(r.dependsOn('t.x'), { direct: ['m'], through: [] });
+  });
+
+  it('replaces a gradient written as an object whole', () => {
+    const stops = [
+      { color: srgb(1, 0, 0), position: 0 },
+      { color: srgb(0, 0, 1), position: 1 },
+    ];
+    const r = under('gradient', { kind: 'linear', angle: 90, stops }, { kind: 'linear', stops });
+    assert.deepEqual((r.resolve({ m: 'other' }) as any).t.x.$value, { kind: 'linear', stops });
+  });
+
+  it('is refused when it gives only part of one, and the message names the member', () => {
+    const shadow = under('shadow', card, { blur: px(12) });
+    assert.throws(() => shadow.valueAt('t.x', { m: 'other' }), /color is required/);
+    assert.throws(() => shadow.contextsOf('t.x'), /color is required/);
+    assert.throws(() => shadow.resolveContextsToDesignSystem(), /color is required/);
+    assert.deepEqual((shadow.valueAt('t.x') as any).blur, px(4));
+    assert.throws(() => under('dimension', px(16), { unit: 'rem' }).valueAt('t.x', { m: 'other' }), /value must be a finite number/);
+  });
+});
+
+describe('$extensions a context gives in part', () => {
+  const vendor = (o: object) => ({ $extensions: { 'org.example': o } });
   const r = new Resolver(
     doc([
-      set('base', tok('space.md', { $value: px(16), $type: 'dimension' })),
-      mod('density', { regular: [{}], rem: [tok('space.md', { $value: { unit: 'rem' } })] }, 'regular'),
+      set('base', tok('space.md', { $value: px(16), $type: 'dimension', ...vendor({ step: 1, note: 'base' }) })),
+      mod('density', { regular: [{}], rem: [tok('space.md', { $value: px(1, 'rem'), ...vendor({ step: 2 }) })] }, 'regular'),
     ]),
   );
-  it('is reported, not factored', () => {
+  it('still merge, and are reported, not factored', () => {
+    assert.deepEqual((r.resolve({ density: 'rem' }) as any).space.md.$extensions, { 'org.example': { step: 2, note: 'base' } });
     const c = r.contextsOf('space.md');
-    assert.equal(c.chains.$value, undefined);
+    assert.equal(c.chains.$extensions, undefined);
     assert.equal(c.nonFactorable.length, 1);
     assert.deepEqual(
       { ...c.nonFactorable[0], detail: '' },
       {
         path: 'space.md',
-        property: '$value',
+        property: '$extensions',
         reason: 'partial-composite',
         involved: [{ entry: 'base' }, { entry: 'density', context: 'rem' }],
         detail: '',
@@ -54,52 +95,30 @@ describe('partial composite override', () => {
     );
     assert.ok(c.nonFactorable[0].detail.length > 0);
   });
-  it('valueAt answers early-bound', () => {
-    assert.deepEqual(r.valueAt('space.md', { density: 'rem' }), { value: 16, unit: 'rem' });
-    assert.deepEqual(r.valueAt('space.md'), { value: 16, unit: 'px' });
+  it('leave the $value its chain', () => {
+    assert.deepEqual(r.contextsOf('space.md').chains.$value!.links[0].steps, {
+      regular: { value: px(16), base: true },
+      rem: { value: px(1, 'rem') },
+    });
+    assert.deepEqual(r.valueAt('space.md', { density: 'rem' }), px(1, 'rem'));
   });
-  it('reports a shadow member overridden alone, with a nested object', () => {
-    const s = new Resolver(
-      doc([
-        set('base', tok('shadow.card', { $value: { offsetX: px(0), offsetY: px(2), blur: px(4), color: srgb(0, 0, 0) } })),
-        mod('elevation', { low: [{}], high: [tok('shadow.card', { $value: { blur: { value: 12 } } })] }, 'low'),
-      ]),
-    );
-    assert.equal(s.contextsOf('shadow.card').nonFactorable[0].reason, 'partial-composite');
-    assert.equal((s.valueAt('shadow.card', { elevation: 'high' }) as any).blur.value, 12);
-  });
-});
 
-describe('a partial composite a later modifier hides', () => {
-  const partialUnder = (later: Record<string, object[]>) =>
+  const under = (later: Record<string, object[]>) =>
     new Resolver(
       doc([
-        set('base', tok('space.md', { $value: px(16), $type: 'dimension' })),
-        mod('a', { x: [{}], y: [tok('space.md', { $value: { unit: 'rem' } })] }, 'x'),
+        set('base', tok('space.md', { $value: px(16), ...vendor({ step: 1, note: 'base' }) })),
+        mod('a', { x: [{}], y: [tok('space.md', vendor({ step: 2 }))] }, 'x'),
         mod('b', later, 'p'),
       ]),
     );
-  const resolved = (r: Resolver, input: Record<string, string>) => (r.resolve(input) as any).space.md.$value;
-
-  it('is not reported when the later modifier defines it whole in every context: the chain stops there', () => {
-    const r = partialUnder({ p: [tok('space.md', { $value: px(20) })], q: [tok('space.md', { $value: px(1, 'rem') })] });
-    const c = r.contextsOf('space.md');
-    assert.deepEqual(c.nonFactorable, []);
-    assert.deepEqual(c.chains.$value?.links, [
-      { modifier: 'b', path: 'space.md', steps: { p: { value: px(20) }, q: { value: px(1, 'rem') } } },
-    ]);
-    assert.deepEqual(r.dependsOn('space.md'), { direct: ['b'], through: [] });
-    for (const a of ['x', 'y']) for (const b of ['p', 'q']) assert.deepEqual(r.valueAt('space.md', { a, b }), resolved(r, { a, b }));
-  });
-
-  it('is reported when the later modifier defines it in one context only', () => {
-    const r = partialUnder({ p: [tok('space.md', { $value: px(20) })], q: [{}] });
-    const c = r.contextsOf('space.md');
+  it('are reported when a later modifier defines them in one context only', () => {
+    const c = under({ p: [tok('space.md', vendor({ step: 3, note: 'p' }))], q: [{}] }).contextsOf('space.md');
     assert.equal(c.nonFactorable.length, 1);
     assert.deepEqual(c.nonFactorable[0].involved, [{ entry: 'base' }, { entry: 'a', context: 'y' }]);
-    assert.deepEqual(r.dependsOn('space.md'), { direct: ['a', 'b'], through: [] });
-    assert.deepEqual(r.valueAt('space.md', { a: 'y', b: 'q' }), px(16, 'rem'));
-    for (const a of ['x', 'y']) for (const b of ['p', 'q']) assert.deepEqual(r.valueAt('space.md', { a, b }), resolved(r, { a, b }));
+  });
+  it('are not reported when a later modifier defines them whole in every context', () => {
+    const whole = (note: string) => [tok('space.md', vendor({ step: 3, note }))];
+    assert.deepEqual(under({ p: whole('p'), q: whole('q') }).contextsOf('space.md').nonFactorable, []);
   });
 });
 

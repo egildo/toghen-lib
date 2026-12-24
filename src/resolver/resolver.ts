@@ -132,9 +132,8 @@ function shallowMerge<T extends Record<string, any>>(base: T, override: Partial<
  * - Otherwise, `incoming` wins (later-in-array always overrides).
  * - A token is a plain object too, so a later definition merges into an
  *   earlier one key by key: a context that sets only `$description` leaves the
- *   earlier `$value`, and a plain-object `$value` merges member by member.
- *   Arrays and scalars (a `components` array, a `fontFamily` stack, an alias
- *   string) are replaced whole.
+ *   earlier `$value`, and `$extensions` merge member by member. A `$value` is
+ *   replaced whole, whatever its shape, and so are arrays and scalars.
  */
 function deepMergeTokenStructures(base: Record<string, any>, incoming: Record<string, any>): Record<string, any> {
   const result: Record<string, any> = { ...base };
@@ -144,8 +143,9 @@ function deepMergeTokenStructures(base: Record<string, any>, incoming: Record<st
     const baseVal = hasOwn(result, key) ? result[key] : undefined;
     let merged: unknown;
 
-    // Both sides are plain objects (i.e. token groups) → recurse
+    // Both sides are plain objects → recurse, but never into a `$value`: a value is one thing
     if (
+      key !== '$value' &&
       baseVal !== null &&
       typeof baseVal === 'object' &&
       !Array.isArray(baseVal) &&

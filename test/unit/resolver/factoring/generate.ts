@@ -27,7 +27,7 @@ const TOKENS: { path: string[]; kind: Kind; type: string }[] = [
 export interface GenOptions {
   /** a `$value` may be replaced by an alias string: a composite then changes shape */
   aliases?: boolean;
-  /** a composite `$value` may be given as a subset of its keys */
+  /** `$extensions` may be given as a subset of their keys */
   partials?: boolean;
 }
 
@@ -37,7 +37,12 @@ export function generate(seed: number, { aliases = true, partials = true }: GenO
   const pick = <T>(xs: T[]) => xs[int(xs.length)];
   const chance = (p: number) => rnd() < p;
 
-  const color = () => ({ colorSpace: pick(['srgb', 'display-p3']), components: [pick([0, 0.2, 0.5, 1]), pick([0, 0.5, 1]), pick([0, 1])] });
+  // An optional member: a merge of two such values is neither of them, so a value merged and not replaced shows.
+  const color = () => ({
+    colorSpace: pick(['srgb', 'display-p3']),
+    components: [pick([0, 0.2, 0.5, 1]), pick([0, 0.5, 1]), pick([0, 1])],
+    ...(chance(0.3) ? { alpha: 0.5 } : {}),
+  });
   const dim = () => ({ value: pick([4, 8, 16]), unit: pick(['px', 'rem']) });
   const full = (k: Kind): Json =>
     k === 'color'
@@ -49,26 +54,15 @@ export function generate(seed: number, { aliases = true, partials = true }: GenO
           : k === 'shadow'
             ? { offsetX: dim(), offsetY: dim(), blur: dim(), color: color() }
             : pick(['a', 'b', 'c']);
-  // a random non-empty subset of an object's keys, sometimes recursively
-  const partial = (v: Json): Json => {
-    if (typeof v !== 'object' || v === null || Array.isArray(v)) return v;
-    const keys = Object.keys(v);
-    const keep = keys.filter(() => chance(0.5));
-    if (!keep.length) keep.push(pick(keys));
-    return Object.fromEntries(keep.map((k) => [k, chance(0.4) ? partial(v[k]) : v[k]]));
-  };
-
   const definition = (t: (typeof TOKENS)[number]) => {
     const node: Record<string, Json> = {};
     if (chance(0.85)) {
       const other = pick(TOKENS).path.join('.');
-      const alias = chance(0.1),
-        part = chance(0.35);
-      node.$value = alias && aliases ? `{${other}}` : part && partials ? partial(full(t.kind)) : full(t.kind);
+      node.$value = chance(0.1) && aliases ? `{${other}}` : full(t.kind);
     }
     if (chance(0.2)) node.$description = pick(['d1', 'd2']);
     if (chance(0.1)) node.$type = t.type;
-    if (chance(0.1)) node.$extensions = { 'org.example': { k: pick([1, 2]), j: pick([1, 2]) } };
+    if (chance(0.1)) node.$extensions = { 'org.example': { k: pick([1, 2]), ...(partials && chance(0.35) ? {} : { j: pick([1, 2]) }) } };
     if (!Object.keys(node).length) node.$description = pick(['d1', 'd2']);
     return node;
   };

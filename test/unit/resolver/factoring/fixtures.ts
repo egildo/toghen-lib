@@ -44,9 +44,14 @@ export function fourModifierFixture(): ResolverDocument {
     add(scale.regular, `size.k${i}`, { $value: px(8 * (i + 1)) });
     add(scale.compact, `size.k${i}`, { $value: px(6 * (i + 1)) });
   }
-  add(base, 'shadow.card', { $value: { offsetX: px(0), offsetY: px(2), blur: px(4), color: srgb(0, 0, 0) } });
-  add(scale.compact, 'shadow.card', { $value: { blur: px(2) } });
-  add(scheme.dark, 'shadow.card', { $value: { color: srgb(0, 0, 0), blur: px(8) } });
+  // Whole values, and `$extensions` in part: the one thing a chain cannot say.
+  const card = (blur: number, extensions: object) => ({
+    $value: { offsetX: px(0), offsetY: px(2), blur: px(blur), color: srgb(0, 0, 0) },
+    $extensions: { 'org.example': extensions },
+  });
+  add(base, 'shadow.card', card(4, { level: 1, group: 'card' }));
+  add(scale.compact, 'shadow.card', card(2, { level: 0 }));
+  add(scheme.dark, 'shadow.card', card(8, { level: 2 }));
   for (let i = 0; i < 6; i++) {
     add(base, `space.s${i}`, { $value: px(4 * (i + 1)) });
     add(base, `font.f${i}`, { $value: ['Inter', 'sans-serif'] });
