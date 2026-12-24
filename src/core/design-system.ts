@@ -1,8 +1,6 @@
-import { Collection, inheritedAttribute } from './collection.js';
-import { DesignToken, CollectionNotFoundError, InvalidTokenError, PathNotFoundError } from './design-token.js';
-import { referencesIn, resolveTokenValue, resolveTypeThroughAlias, type TokenReference } from './alias.js';
-import { holdsReference } from './alias-syntax.js';
-import { computeTokenValue } from '../handlers/built-in.js';
+import { Collection } from './collection.js';
+import { DesignToken, CollectionNotFoundError, PathNotFoundError } from './design-token.js';
+import { referencesIn, resolveComputed, resolvedTypeOf, type TokenReference } from './alias.js';
 import { cssPropertyName } from '../utils/css-name.js';
 
 /**
@@ -204,7 +202,7 @@ export class DesignSystem {
       const ownerPath = segments.slice(0, i).join('.');
       const token = collection.getToken(ownerPath, resolveMode);
       if (token) {
-        const value = this.resolveComputed(token, collection, resolveMode, ownerPath);
+        const value = resolveComputed(token, collection, resolveMode, ownerPath);
         return memberOf(value, ownerPath, segments.slice(i));
       }
     }
@@ -363,48 +361,11 @@ export class DesignSystem {
     const tokenData = collection.getToken(tokenPath, resolveMode);
     if (!tokenData) return null;
 
-    const type = this.typeOf(tokenData, collection, resolveMode, tokenPath);
-    const resolvedValue = this.resolveComputed(tokenData, collection, resolveMode, tokenPath);
+    const type = resolvedTypeOf(tokenData, collection, resolveMode, tokenPath);
+    const resolvedValue = resolveComputed(tokenData, collection, resolveMode, tokenPath);
     const token = new DesignToken(resolvedValue, type, tokenData.$description, tokenData.$extensions);
 
     return token;
-  }
-
-  /**
-   * W3C DTCG §5.2.2 type precedence: the token's own `$type`, else the resolved type of the token
-   * it references, else the nearest parent group's `$type`; `''` when none says.
-   */
-  private typeOf(token: DesignToken, collection: Collection, mode: string, tokenPath: string): string {
-    return (
-      token.$type ||
-      resolveTypeThroughAlias(token.$value, collection, mode, tokenPath) ||
-      inheritedAttribute(collection, tokenPath, '$type', mode) ||
-      ''
-    );
-  }
-
-  /**
-   * A token's value resolved, then computed: the read gate. A value written with a reference has no
-   * shape until it resolves, so once resolved it goes through its type's gate (`color-mix(in srgb,
-   * {ink} 5%, transparent)` becomes a structured colour). A literal was computed on load and is
-   * returned as stored.
-   *
-   * @throws {InvalidTokenError} When the resolved value cannot be computed for its type, naming the
-   *   token, the mode, the member and the reason
-   */
-  private resolveComputed(token: DesignToken, collection: Collection, mode: string, tokenPath: string): unknown {
-    const value = resolveTokenValue(token, collection, mode, tokenPath);
-    if (!holdsReference(token.$value)) return value;
-    const path = `${collection.name}.${tokenPath}`;
-    try {
-      return computeTokenValue(this.typeOf(token, collection, mode, tokenPath), value, path);
-    } catch (error) {
-      const message = (error as Error).message;
-      const prefix = `Token "${path}"`;
-      throw new InvalidTokenError(
-        message.startsWith(prefix) ? `${prefix} (mode "${mode}")${message.slice(prefix.length)}` : `${prefix} (mode "${mode}"): ${message}`,
-      );
-    }
   }
 
   /**

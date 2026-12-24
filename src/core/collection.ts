@@ -8,7 +8,7 @@ import {
   UnresolvableReferenceError,
   type UnresolvableReferenceReason,
 } from './design-token.js';
-import { resolveTokenValue } from './alias.js';
+import { resolveComputed } from './alias.js';
 import type { LeafProperty, NonFactorable, TokenContexts } from '../resolver/chains.js';
 import { normalizeTokenValue } from '../handlers/built-in.js';
 import type { Resolver } from '../resolver/resolver.js';
@@ -84,7 +84,7 @@ export interface Check {
   incomplete: Array<{ path: string; missingModes: string[] }>;
   /** Tokens whose chain has combinations of contexts with no value (a collection built from a resolver document). */
   holes: Array<{ path: string; property: LeafProperty; holes: Array<Record<string, string>> }>;
-  /** Tokens whose value one context overrides in part, so no chain can say it (a collection built from a resolver document). */
+  /** Tokens whose `$extensions` one context gives in part, so no chain can say them (a collection built from a resolver document). */
   nonFactorable: NonFactorable[];
   /** Tokens `cssPropertyName` gives one custom-property name (`a.b` and `a-b`), each name with its paths in document order. */
   sameCssName: Array<{ name: string; paths: string[] }>;
@@ -94,6 +94,12 @@ export interface Check {
    * closes it.
    */
   unresolvable: Array<{ path: string; mode: string; reference: string; reason: UnresolvableReferenceReason | 'circular' }>;
+  /**
+   * Tokens whose references all resolve, to a value that is refused, once for each mode: one the token's type cannot
+   * hold (a `dimension` that refers to `8px 12px`), or an object or a list inside a string. `reason` is the message of
+   * the error a read of the token throws.
+   */
+  uncomputable: Array<{ path: string; mode: string; reason: string }>;
 }
 
 /**
@@ -962,12 +968,13 @@ export class Collection {
 
   /**
    * What is wrong with the collection's tokens, in one call: the tokens with no value in some mode, the tokens with
-   * one custom-property name, the tokens that throw when resolved in a mode and, for a collection built from a
-   * resolver document, the holes of every chain and every non-factorable token.
+   * one custom-property name, the tokens that throw when resolved in a mode, for a reference or for the value it makes,
+   * and, for a collection built from a resolver document, the holes of every chain and every non-factorable token.
    */
   public check(): Check {
     const incomplete: Check['incomplete'] = [];
     const unresolvable: Check['unresolvable'] = [];
+    const uncomputable: Check['uncomputable'] = [];
     const holes: Check['holes'] = [];
     const nonFactorable: NonFactorable[] = [];
     const byCssName = new Map<string, string[]>();
@@ -980,16 +987,16 @@ export class Collection {
         const token = this.getToken(path, mode);
         if (!token) continue;
         try {
-          resolveTokenValue(token, this, mode, path);
+          resolveComputed(token, this, mode, path);
         } catch (error) {
           if (error instanceof UnresolvableReferenceError) {
             unresolvable.push({ path, mode, reference: error.reference, reason: error.reason });
           } else if (error instanceof CircularReferenceError) {
             unresolvable.push({ path, mode, reference: error.reference ?? '', reason: 'circular' });
-          } else if (!(error instanceof InvalidInterpolationError)) {
-            // A non-scalar interpolated into a string resolves; it is the value that is refused.
-            throw error;
-          }
+          } else if (error instanceof InvalidTokenError || error instanceof InvalidInterpolationError) {
+            // Every reference resolves; it is the value they make that is refused.
+            uncomputable.push({ path, mode, reason: error.message });
+          } else throw error;
         }
       }
       if (!this.resolver) continue;
@@ -1007,7 +1014,7 @@ export class Collection {
       }
     }
     const sameCssName = [...byCssName].filter(([, paths]) => paths.length > 1).map(([name, paths]) => ({ name, paths }));
-    return { incomplete, holes, nonFactorable, sameCssName, unresolvable };
+    return { incomplete, holes, nonFactorable, sameCssName, unresolvable, uncomputable };
   }
 
   /**

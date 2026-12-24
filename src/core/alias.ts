@@ -46,10 +46,19 @@ import {
   DesignToken,
   CircularReferenceError,
   InvalidInterpolationError,
+  InvalidTokenError,
   UnresolvableReferenceError,
   type UnresolvableReferenceReason,
 } from './design-token.js';
-import { referenceScanner, containsReference, extractReferencePaths, isWholeReference, parseReferencePath } from './alias-syntax.js';
+import {
+  referenceScanner,
+  containsReference,
+  extractReferencePaths,
+  holdsReference,
+  isWholeReference,
+  parseReferencePath,
+} from './alias-syntax.js';
+import { computeTokenValue } from '../handlers/built-in.js';
 import { spellCssColor } from '../utils/css-color.js';
 import type { ColorValue } from '../types/composite-values.js';
 
@@ -467,4 +476,40 @@ export function resolveTypeThroughAlias(
     resolveTypeThroughAlias(target.$value, collection, mode, path, [...seen, path]) ||
     inheritedAttribute(collection, path, '$type', mode)
   );
+}
+
+/**
+ * W3C DTCG §5.2.2 type precedence: the token's own `$type`, else the resolved type of the token it references, else
+ * the nearest parent group's `$type`; `''` when none says.
+ */
+export function resolvedTypeOf(token: DesignToken, collection: Collection, mode: string, tokenPath: string): string {
+  return (
+    token.$type ||
+    resolveTypeThroughAlias(token.$value, collection, mode, tokenPath) ||
+    inheritedAttribute(collection, tokenPath, '$type', mode) ||
+    ''
+  );
+}
+
+/**
+ * A token's value resolved, then computed: the read gate. A value written with a reference has no shape until it
+ * resolves, so once resolved it goes through its type's gate (`color-mix(in srgb, {ink} 5%, transparent)` becomes a
+ * structured colour). A literal was computed on load and is returned as stored.
+ *
+ * @throws {InvalidTokenError} When the resolved value cannot be computed for its type, naming the token, the mode, the
+ *   member and the reason
+ */
+export function resolveComputed(token: DesignToken, collection: Collection, mode: string, tokenPath: string): unknown {
+  const value = resolveTokenValue(token, collection, mode, tokenPath);
+  if (!holdsReference(token.$value)) return value;
+  const path = `${collection.name}.${tokenPath}`;
+  try {
+    return computeTokenValue(resolvedTypeOf(token, collection, mode, tokenPath), value, path);
+  } catch (error) {
+    const message = (error as Error).message;
+    const prefix = `Token "${path}"`;
+    throw new InvalidTokenError(
+      message.startsWith(prefix) ? `${prefix} (mode "${mode}")${message.slice(prefix.length)}` : `${prefix} (mode "${mode}"): ${message}`,
+    );
+  }
 }
