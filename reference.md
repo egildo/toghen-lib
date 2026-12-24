@@ -557,7 +557,7 @@ hand. An adapter that needs the per-modifier questions
 What is wrong with the collection's tokens, in one call: the tokens with no value in some mode, the tokens
 [`cssPropertyName`](#csspropertyname) gives one custom-property name, the tokens whose references do not resolve in a
 mode, the tokens whose value cannot be computed in a mode, and, for a collection a resolver built, the holes of every
-chain and every non-factorable token. A token added by hand, which the resolver's document does not hold, is checked
+chain, every non-factorable token and the groups of another type than the group they extend. A token added by hand, which the resolver's document does not hold, is checked
 for its modes, its name, its references and its value only.
 Where another token holds a token's generated path, it throws as [`contextsOf()`](#method-contextsof) does.
 
@@ -573,6 +573,8 @@ token's type cannot hold (a `dimension` that refers to the text `8px 12px`), a n
 or a colour that cannot be written. `reason` is the message a read of the token throws. A literal its type refuses is
 in neither list: it is refused when the collection is built.
 
+`mismatchedTypes` lists each group that states a `$type` other than that of the group it extends, with both groups and both types. It is a note about the document: the group loads, its own tokens with its own type and the inherited ones with theirs. The other group's type is its own, one it takes by `$extends`, or the nearest above it, up to the root of its source. A group inside the one that extends is listed too, against the group whose tokens it takes: `small.hover` against `button.hover`. The types are those with every modifier at its default; one that only a context gives counts where there is none by default. A group that states no type is not listed.
+
 ```typescript
 collection.check();
 // { incomplete: [{ path: 'card.glow', missingModes: ['low/light', 'high/light'] }],
@@ -580,7 +582,8 @@ collection.check();
 //   nonFactorable: [{ path: 'card.shadow', property: '$extensions', reason: 'partial-composite', … }],
 //   sameCssName: [{ name: '--space-a-b', paths: ['space.a.b', 'space.a-b'] }],
 //   unresolvable: [{ path: 'card.border', mode: 'low/dark', reference: '{color.missing}', reason: 'not-found' }, …],
-//   uncomputable: [{ path: 'card.pad', mode: 'low/dark', reason: 'Token "ds.card.pad" (mode "low/dark"): …' }] }
+//   uncomputable: [{ path: 'card.pad', mode: 'low/dark', reason: 'Token "ds.card.pad" (mode "low/dark"): …' }],
+//   mismatchedTypes: [{ path: 'small', type: 'color', extends: 'button', extendsType: 'dimension' }] }
 ```
 
 ```typescript
@@ -591,6 +594,7 @@ interface Check {
   sameCssName: Array<{ name: string; paths: string[] }>; // in document order, the paths of each name too
   unresolvable: Array<{ path: string; mode: string; reference: string; reason: UnresolvableReferenceReason | 'circular' }>; // in document order, then mode order
   uncomputable: Array<{ path: string; mode: string; reason: string }>; // in the same order
+  mismatchedTypes: Array<{ path: string; type: string; extends: string; extendsType: string }>; // in document order
 }
 ```
 
@@ -859,7 +863,7 @@ new Resolver(document: ResolverDocument)
 
 | Form | Reads as |
 |---|---|
-| `"$type"` at the root of a source | The type of the tokens of that source which have none nearer. It does not reach another source. A source that takes a group by a fragment (`color.tokens.json#/color`) keeps that group's type, or the nearest above it |
+| `"$type"` at the root of a source | The type of the tokens of that source which have none nearer. It does not reach another source, nor a group that has a type from the group it extends. A source that takes a group by a fragment (`color.tokens.json#/color`) keeps that group's type, or the nearest above it |
 | `"$root"` in a group | The group's own token, `color.brand.$root` in a path and `{color.brand.$root}` in a reference. Its CSS name is the group's, `--color-brand`. `{color.brand}` still names a group, and is refused |
 | `"$extends": "{group}"` or `"#/group"` in a group | The group has the tokens of the other, but for those it gives itself. An inherited token is a whole reference to the one it comes from, with its `$type`, `$description`, `$deprecated` and `$extensions`, so it follows it in every context. A token of its own replaces the inherited one whole, and has its type when it states none. The group's attributes come across too: its own win, and `$extensions` merge |
 | `"$ref": "#/group"` in place of a group | The same as `$extends` |
@@ -1087,7 +1091,7 @@ interface Chain {
 
 The last link's non-defining contexts carry the base as `{ value: base, base: true }` when there is one, so a consumer that wants a value in every cell reads `steps` alone, and one that wants only what a context defines skips the steps marked `base`. A context that defines the same value as the base is a definition, and is not marked. For a property other than `$value`, `{ hole: true }` means only that the token does not define the property in that context.
 
-A `$value` chain's values, each step's and the `base`, come in the shape lib stores, as a stored token and `resolveValue()` give a literal: a hex string is a structured colour, `'24px'` is `{ value: 24, unit: 'px' }`, and a `fontFamily` string with commas is an array. The type is the token's own, its `$type` or else its nearest group's, never one reached through a reference. Where the type differs between contexts, each step takes the type of its own context: the step's modifier at that context and every other modifier at its default (a modifier with no default defines no type there). The `base` takes the type with every modifier at its default. A token with no type of its own keeps its values as written. A reference is never touched, wherever it stands: a whole reference, a reference in a member of a composite, a reference inside a longer string. A value holding one stays exactly as written, members and all, doubled braces included; it is computed only when it resolves, by `valueAt()` or `resolveValue()` (see [Token values](#token-values)). The `$type`, `$description` and `$extensions` chains carry what the document writes.
+A `$value` chain's values, each step's and the `base`, come in the shape lib stores, as a stored token and `resolveValue()` give a literal: a hex string is a structured colour, `'24px'` is `{ value: 24, unit: 'px' }`, and a `fontFamily` string with commas is an array. The type is the token's own, its `$type` or else its nearest group's, never one reached through a reference. Where the type differs between contexts, each step takes the type of its own context: the step's modifier at that context, each link before it at a context that falls through, since the step is read only there, and every other modifier at its default (a modifier with no default defines no type there). A link's context is its default if that falls through, else the first that does and gives the same type as the defaults, else the first that does. The `base` takes the type where every link falls through. Where that type refuses the value, the step or the base takes the type with each modifier that has no default at its first context, and then the one with the links before it at their defaults. A token with no type of its own keeps its values as written. A reference is never touched, wherever it stands: a whole reference, a reference in a member of a composite, a reference inside a longer string. A value holding one stays exactly as written, members and all, doubled braces included; it is computed only when it resolves, by `valueAt()` or `resolveValue()` (see [Token values](#token-values)). The `$type`, `$description` and `$extensions` chains carry what the document writes.
 
 ### Type: NonFactorable
 

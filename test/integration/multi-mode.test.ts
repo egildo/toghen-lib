@@ -177,6 +177,7 @@ describe('Resolver — resolveAllToDesignSystem', () => {
       sameCssName: [],
       unresolvable: [],
       uncomputable: [],
+      mismatchedTypes: [],
     });
     assert.deepEqual(collection?.getAllPaths('light'), collection?.getAllPaths('dark'));
   });

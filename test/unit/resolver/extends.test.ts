@@ -130,6 +130,112 @@ describe('$extends', () => {
     assert.deepEqual(r.contextsOf('small.gap').nonFactorable, []);
   });
 
+  it('brings its type before the one at the root of a source, in every context', () => {
+    // Format 6.7.3: the resolved group's own type, after extension, comes before a parent's.
+    const button = { $type: 'dimension', gap: { $value: px(4) } };
+    for (const small of [{ $extends: '{button}' }, { $ref: '#/button' }]) {
+      const r = of({ $type: 'color', button, small: { ...small, pad: { $value: px(2) } }, ink: { $value: srgb(0, 0, 0) } });
+      assert.deepEqual(values(r, 'small.pad'), [px(2), px(2)]);
+      assert.deepEqual(values(r, 'small.gap'), [px(4), px(4)]);
+      assert.equal(r.resolve().small.$type, 'dimension');
+      assert.equal(r.resolve().ink.$type, 'color');
+    }
+    // Through a chain, and where the type at the root is that of a context.
+    const r = of(
+      { button, small: { $extends: '{button}' }, tiny: { $extends: '{small}' } },
+      { $type: 'color', tiny: { pad: { $value: px(1) } }, ink: { $value: srgb(0, 0, 0) } },
+    );
+    assert.deepEqual(r.valueAt('tiny.pad', { theme: 'dark' }), px(1));
+    assert.deepEqual(r.resolveToDesignSystem({ theme: 'dark' }).resolveValue('ds.tiny.pad'), px(1));
+    assert.deepEqual(r.contextsOf('tiny.pad').chains.$type, undefined);
+  });
+
+  it('lets the type at the root of a source stand where the other group states none, and the one the group states before both', () => {
+    const gap = { $type: 'dimension', $value: px(4) };
+    const none = of({ $type: 'color', button: { gap }, small: { $extends: '{button}', ink: { $value: srgb(0, 0, 0) } } });
+    assert.deepEqual(values(none, 'small.ink'), [srgb(0, 0, 0), srgb(0, 0, 0)]);
+    assert.equal(none.resolve().small.$type, 'color');
+    const own = of(
+      { button: { $type: 'dimension', gap }, small: { $type: 'number', $extends: '{button}' } },
+      { $type: 'color', small: { ratio: { $value: 2 } } },
+    );
+    assert.equal(own.resolve({ theme: 'dark' }).small.$type, 'number');
+    assert.equal(own.valueAt('small.ratio', { theme: 'dark' }), 2);
+  });
+
+  describe('a group with another type than the one it extends', () => {
+    const listed = (r: Resolver) => r.resolveContextsToDesignSystem().getCollection('ds')!.check().mismatchedTypes;
+    const button = { $type: 'dimension', gap: { $value: px(4) } };
+    const ink = { $value: srgb(0, 0, 0) };
+
+    it('is listed with both groups and both types, and loads', () => {
+      const r = of({ button, small: { $type: 'color', $extends: '{button}', ink }, alike: { $type: 'dimension', $ref: '#/button' } });
+      assert.deepEqual(listed(r), [{ path: 'small', type: 'color', extends: 'button', extendsType: 'dimension' }]);
+      assert.deepEqual(values(r, 'small.ink'), [srgb(0, 0, 0), srgb(0, 0, 0)]);
+      assert.deepEqual(values(r, 'small.gap'), [px(4), px(4)]);
+      const { mismatchedTypes, ...rest } = r.resolveAllToDesignSystem().getCollection('ds')!.check();
+      assert.equal(mismatchedTypes.length, 1);
+      assert.deepEqual(Object.values(rest).flat(), []);
+    });
+
+    it('is found through a chain, in document order, and in a group the other gives', () => {
+      const r = of({
+        last: { $type: 'number', $extends: '{middle}' },
+        small: { $extends: '{button}', hover: { $type: 'color', ink } },
+        middle: { $extends: '{button}' },
+        button: { ...button, hover: { gap: { $value: px(5) } } },
+      });
+      assert.deepEqual(listed(r), [
+        { path: 'last', type: 'number', extends: 'middle', extendsType: 'dimension' },
+        { path: 'small.hover', type: 'color', extends: 'button.hover', extendsType: 'dimension' },
+      ]);
+    });
+
+    it('reads the type of the other group from above it, up to the root of its source', () => {
+      const small = { $type: 'color', $extends: '{all.button}', ink };
+      const { $type, ...untyped } = button;
+      const row = { path: 'small', type: 'color', extends: 'all.button', extendsType: 'dimension' };
+      assert.deepEqual(listed(of({ all: { $type, button: untyped }, small })), [row]);
+      assert.deepEqual(listed(of({ $type, all: { button: untyped }, small })), [row]);
+    });
+
+    it('is found where one context states the type', () => {
+      assert.deepEqual(listed(of({ button, small: { $extends: '{button}' } }, { small: { $type: 'color', ink } })), [
+        { path: 'small', type: 'color', extends: 'button', extendsType: 'dimension' },
+      ]);
+    });
+
+    it('is compared by the types with every modifier at its default', () => {
+      const small = { $type: 'dimension', $extends: '{button}' };
+      assert.deepEqual(listed(of({ button, small }, { small: { $type: 'color', ink } })), []);
+      assert.deepEqual(listed(of({ button, small: { ...small, $type: 'color' } }, { small: { $type: 'dimension' } })), [
+        { path: 'small', type: 'color', extends: 'button', extendsType: 'dimension' },
+      ]);
+    });
+
+    it('is listed in an answer of its own, which the caller may change', () => {
+      const collection = of({ button, small: { $type: 'color', $extends: '{button}' } })
+        .resolveContextsToDesignSystem()
+        .getCollection('ds')!;
+      const first = collection.check().mismatchedTypes;
+      const kept = structuredClone(first);
+      first[0]!.path = 'other';
+      first.pop();
+      assert.deepEqual(collection.check().mismatchedTypes, kept);
+      assert.equal(kept.length, 1);
+    });
+
+    it('is not one that only stands under another type, nor a token', () => {
+      const { $type, ...untyped } = button;
+      assert.deepEqual(listed(of({ $type: 'color', button, small: { $extends: '{button}' }, ink })), []);
+      assert.deepEqual(listed(of({ $type: 'color', all: { $type, button: untyped }, small: { $extends: '{all.button}', ink } })), []);
+      assert.deepEqual(listed(of({ button, wrap: { $type: 'color', small: { $extends: '{button}' } } })), []);
+      assert.deepEqual(listed(of({ button, small: { $extends: '{button}', gap: { $type: 'color', ...ink } } })), []);
+      assert.deepEqual(listed(of({ button, small: { $extends: '{button}', gap: { $type: 'color' } } })), []);
+      assert.deepEqual(listed(of({ button, untyped: { ink: { $type: 'color', ...ink } }, small: { $type, $extends: '{untyped}' } })), []);
+    });
+  });
+
   it('works through a chain, in any order of writing, and by a pointer', () => {
     const r = of(
       { a: { $extends: '{b}' }, b: { $extends: '#/c' }, c: { $type: 'dimension', q: { $value: px(3) } } },

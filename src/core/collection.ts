@@ -101,6 +101,13 @@ export interface Check {
    * the error a read of the token throws.
    */
   uncomputable: Array<{ path: string; mode: string; reason: string }>;
+  /**
+   * Groups that state another `$type` than the group they extend (a collection built from a resolver document): what
+   * they inherit has one type, and the tokens they write themselves another. `extends` is the group whose tokens it
+   * takes, and `extendsType` the type that one has: its own, one it takes itself, or the nearest above it. A note:
+   * nothing is refused for it.
+   */
+  mismatchedTypes: Array<{ path: string; type: string; extends: string; extendsType: string }>;
 }
 
 /**
@@ -972,7 +979,8 @@ export class Collection {
   /**
    * What is wrong with the collection's tokens, in one call: the tokens with no value in some mode, the tokens with
    * one custom-property name, the tokens that throw when resolved in a mode, for a reference or for the value it makes,
-   * and, for a collection built from a resolver document, the holes of every chain and every non-factorable token.
+   * and, for a collection built from a resolver document, the holes of every chain, every non-factorable token and
+   * the groups of another type than the group they extend.
    */
   public check(): Check {
     const incomplete: Check['incomplete'] = [];
@@ -1017,7 +1025,8 @@ export class Collection {
       }
     }
     const sameCssName = [...byCssName].filter(([, paths]) => paths.length > 1).map(([name, paths]) => ({ name, paths }));
-    return { incomplete, holes, nonFactorable, sameCssName, unresolvable, uncomputable };
+    const mismatchedTypes = (this.resolver?.mismatchedTypes() ?? []).map((one) => ({ ...one }));
+    return { incomplete, holes, nonFactorable, sameCssName, unresolvable, uncomputable, mismatchedTypes };
   }
 
   /**

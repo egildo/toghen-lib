@@ -249,6 +249,7 @@ describe('the document-wide check', () => {
       sameCssName: [],
       unresolvable: [],
       uncomputable: [],
+      mismatchedTypes: [],
     });
   });
 });

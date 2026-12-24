@@ -219,34 +219,57 @@ export class ChainIndex {
     };
   }
 
-  /** A `$value` chain in the shape lib stores, each value for the token's own type where it is read; a reference stays as written. */
-  private stored(token: string, chain: Chain): Chain {
+  /**
+   * A `$value` chain from link `from` on, in the shape lib stores, each value for the token's own type where it is
+   * read; a reference stays as written. A value past a link is read only where that link falls through, so the type is
+   * taken with every link in front of the value at its default if that falls through, else at the first context that
+   * does and gives the type the defaults give, else at the first that does. Where that type refuses the value, two
+   * others may take it, in this order: the type with each modifier that has no default at its first context, since no
+   * mode leaves one out; and the type with the links in front at their defaults, since a build of one modifier at a
+   * time never reads the value where they fall through.
+   */
+  private stored(token: string, chain: Chain, from: number): Chain {
     const segs = token.split('.');
-    const norm = (v: unknown, modifier?: string, context?: string) =>
-      normalizeTokenValue(this.typeAt(segs, modifier, context) ?? '', v, `${this.where.collection}.${token}`);
-    return {
-      ...chain,
-      links: chain.links.map((l) => ({
-        ...l,
-        steps: Object.fromEntries(
-          Object.entries(l.steps).map(([c, s]) => [c, 'value' in s ? { ...s, value: norm(s.value, l.modifier, c) } : s]),
-        ),
-      })),
-      base: chain.base === undefined ? undefined : norm(chain.base),
+    const modifiers = this.entries.filter((e) => e.kind === 'modifier');
+    const defaults = new Map(modifiers.map((e) => [e.name, e.default]));
+    const at = new Map(defaults);
+    const norm = (v: unknown, own: Array<[modifier: string, context: string]> = []) => {
+      const as = (where: typeof at) =>
+        normalizeTokenValue(this.typeAt(segs, new Map([...where, ...own])) ?? '', v, `${this.where.collection}.${token}`);
+      for (const where of [at, new Map(modifiers.map((e) => [e.name, at.get(e.name) ?? Object.keys(e.contexts)[0]]))]) {
+        try {
+          return as(where);
+        } catch {}
+      }
+      return as(defaults);
     };
+    const links: ChainLink[] = [];
+    for (const [i, l] of chain.links.entries()) {
+      if (i >= from) {
+        const steps = Object.entries(l.steps).map(([c, s]): [string, Step] => [
+          c,
+          'value' in s ? { ...s, value: norm(s.value, [[l.modifier, c]]) } : s,
+        ]);
+        links.push({ ...l, steps: Object.fromEntries(steps) });
+      }
+      const falls = Object.keys(l.steps).filter((c) => !('value' in l.steps[c]) || 'base' in l.steps[c]);
+      const alike = (c: string) => this.typeAt(segs, new Map([...at, [l.modifier, c]])) === this.typeAt(segs, defaults);
+      at.set(l.modifier, falls.find((c) => c === defaults.get(l.modifier)) ?? falls.find(alike) ?? falls[0]);
+    }
+    const base = chain.base === undefined ? undefined : norm(chain.base);
+    return { ...chain, links, base, holes: holesOf(links, base !== undefined) };
   }
 
   /**
-   * The token's own type, its `$type` or else its nearest group's, where `modifier` is at `context` and every other
-   * modifier at its default; a modifier with no default defines nothing here. A type reached through a reference is
-   * not the token's own.
+   * The token's own type, its `$type` or else its nearest group's, with each modifier at its context in `at`; one
+   * with none there defines nothing here. A type reached through a reference is not the token's own.
    */
-  private typeAt(segs: string[], modifier?: string, context?: string): string | undefined {
+  private typeAt(segs: string[], at: Map<string, string | undefined>): string | undefined {
     for (let n = segs.length; n > 0; n--)
       for (let i = this.entries.length - 1; i >= 0; i--) {
         const e = this.entries[i];
-        const at = e.kind === 'set' ? e.struct : e.contexts[(e.name === modifier ? context : e.default) ?? ''];
-        const d = at && get(at, segs.slice(0, n), '$type');
+        const struct = e.kind === 'set' ? e.struct : e.contexts[at.get(e.name) ?? ''];
+        const d = struct && get(struct, segs.slice(0, n), '$type');
         if (d) return d.v as string;
       }
     return undefined;
@@ -302,12 +325,7 @@ export class ChainIndex {
     for (const prop of from ? (['$value'] as const) : LEAF_PROPERTIES) {
       const { chain, report } = this.analyse(token, prop);
       if (report) out.nonFactorable.push(report);
-      else if (chain) {
-        const c = from
-          ? { ...chain, links: chain.links.slice(from), holes: holesOf(chain.links.slice(from), chain.base !== undefined) }
-          : chain;
-        out.chains[prop] = prop === '$value' ? this.stored(token, c) : c;
-      }
+      else if (chain) out.chains[prop] = prop === '$value' ? this.stored(token, chain, from) : chain;
     }
     out.generated = (out.chains.$value?.links ?? []).slice(1).map((l) => ({ path: l.path, of: token, modifier: l.modifier }));
     return out;
