@@ -295,7 +295,8 @@ function dereference(reference: string, ctx: AliasContext): unknown {
       reference,
       ctx,
       'group',
-      `"${path}" is a group, not a token — a reference must target a token with a $value (W3C DTCG §7.1.1)`,
+      `"${path}" is a group, not a token — a reference must target a token with a $value (W3C DTCG §7.1.1)` +
+        (ctx.collection.getNodeKind(`${path}.$root`) === 'token' ? `; the group's own token is {${path}.$root}` : ''),
     );
   }
 

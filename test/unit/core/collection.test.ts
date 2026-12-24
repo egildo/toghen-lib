@@ -26,6 +26,27 @@ describe('Collection', () => {
     assert.throws(() => collection.setToken('group.token{', token), /Invalid token name/);
   });
 
+  it('holds $root as the token of its group, and nowhere else', () => {
+    const c = new Collection('c');
+    c.setToken('brand.$root', new DesignToken('a', 'x'));
+    c.setToken('brand.light', new DesignToken('b', 'x'));
+    assert.equal(c.getToken('brand.$root')!.$value, 'a');
+    assert.equal(c.getNodeKind('brand.$root'), 'token');
+    assert.equal(c.getNodeKind('brand'), 'group');
+    assert.deepStrictEqual(c.getAllPaths(), ['brand.$root', 'brand.light']);
+    assert.deepStrictEqual(c.childrenOf('brand')[0], { key: '$root', path: 'brand.$root', kind: 'token' });
+    for (const path of ['$root', 'brand.$root.x', 'brand.$value']) {
+      assert.throws(() => c.setToken(path, new DesignToken('c', 'x')), /Invalid token name/, path);
+    }
+    assert.throws(() => c.setGroupAttribute('brand', '$root', 'c'), /\$root is a token/);
+    assert.throws(() => c.getGroupAttribute('brand', '$root'), /\$root is a token/);
+    assert.throws(() => c.setToken('brand', new DesignToken('c', 'x')), /already a group/);
+    c.setToken('brands', new DesignToken('d', 'x'));
+    assert.deepStrictEqual(c.check().sameCssName, []);
+    c.setToken('Brand', new DesignToken('e', 'x'));
+    assert.deepStrictEqual(c.check().sameCssName, [{ name: '--brand', paths: ['brand.$root', 'Brand'] }]);
+  });
+
   it('should handle multi-mode tokens', () => {
     const collection = new Collection('test', ['light', 'dark']);
     const lightToken = new DesignToken('light-value', 'type');

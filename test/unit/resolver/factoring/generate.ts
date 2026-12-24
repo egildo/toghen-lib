@@ -24,14 +24,26 @@ const TOKENS: { path: string[]; kind: Kind; type: string }[] = [
   { path: ['label'], kind: 'string', type: 'string' },
 ];
 
+/** What the documents with inheritance have besides: a group's own token, and tokens of the groups that inherit it. */
+const HEIRS: typeof TOKENS = [
+  { path: ['color', '$root'], kind: 'color', type: 'color' },
+  { path: ['kin', 'bg'], kind: 'color', type: 'color' },
+  { path: ['kin', '$root'], kind: 'color', type: 'color' },
+  { path: ['kin', 'own'], kind: 'color', type: 'color' },
+  { path: ['one'], kind: 'dimension', type: 'dimension' },
+];
+
 export interface GenOptions {
+  /** groups extend others, a `$ref` stands for a token, and a group has a `$root` */
+  inherits?: boolean;
   /** a `$value` may be replaced by an alias string: a composite then changes shape */
   aliases?: boolean;
   /** `$extensions` may be given as a subset of their keys */
   partials?: boolean;
 }
 
-export function generate(seed: number, { aliases = true, partials = true }: GenOptions = {}): ResolverDocument {
+export function generate(seed: number, { aliases = true, partials = true, inherits = false }: GenOptions = {}): ResolverDocument {
+  const tokens = inherits ? [...TOKENS, ...HEIRS] : TOKENS;
   const rnd = mulberry32(seed);
   const int = (n: number) => Math.floor(rnd() * n);
   const pick = <T>(xs: T[]) => xs[int(xs.length)];
@@ -57,7 +69,7 @@ export function generate(seed: number, { aliases = true, partials = true }: GenO
   const definition = (t: (typeof TOKENS)[number]) => {
     const node: Record<string, Json> = {};
     if (chance(0.85)) {
-      const other = pick(TOKENS).path.join('.');
+      const other = pick(tokens).path.join('.');
       node.$value = chance(0.1) && aliases ? `{${other}}` : full(t.kind);
     }
     if (chance(0.2)) node.$description = pick(['d1', 'd2']);
@@ -69,7 +81,7 @@ export function generate(seed: number, { aliases = true, partials = true }: GenO
 
   const source = (p: number) => {
     const out: Record<string, Json> = {};
-    for (const t of TOKENS) {
+    for (const t of tokens) {
       if (!chance(p)) continue;
       let o = out;
       for (const k of t.path.slice(0, -1)) o = o[k] ??= {};
@@ -111,6 +123,17 @@ export function generate(seed: number, { aliases = true, partials = true }: GenO
   for (let i = order.length - 1; i > 0; i--) {
     const j = int(i + 1);
     [order[i], order[j]] = [order[j], order[i]];
+  }
+  if (inherits) {
+    const heirs = {
+      color: {},
+      space: { md: { $type: 'dimension', $value: dim() } },
+      kin: { $extends: '{color}' },
+      far: { $extends: '{kin}', deep: { $ref: '#/space' } },
+      one: { $ref: '#/space/md' },
+      two: { $ref: '#/kin' },
+    };
+    order.splice(int(order.length + 1), 0, { name: 'heirs', type: 'set', sources: [heirs] });
   }
   const doc: ResolverDocument = { version: '2025-11-01', resolutionOrder: order };
   if (setNames.length) doc.sets = sets;

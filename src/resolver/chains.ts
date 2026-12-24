@@ -15,6 +15,7 @@
  *
  * See specs.md, "Querying one token across contexts".
  */
+import { isTokenName } from '../core/alias-syntax.js';
 import { referencesIn } from '../core/alias.js';
 import { CircularReferenceError, PathNotFoundError, UnresolvableReferenceError } from '../core/design-token.js';
 import { normalizeTokenValue } from '../handlers/built-in.js';
@@ -131,7 +132,7 @@ export class ChainIndex {
   ) {
     const collect = (node: Rec, prefix: string[]) => {
       for (const [k, v] of Object.entries(node)) {
-        if (k.startsWith('$') || !isPlain(v)) continue;
+        if (!isTokenName(k) || !isPlain(v)) continue;
         if (has(v, '$value')) this.tokenPaths.add([...prefix, k].join('.'));
         collect(v, [...prefix, k]);
       }

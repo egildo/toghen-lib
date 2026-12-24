@@ -9,6 +9,7 @@ import {
   type UnresolvableReferenceReason,
 } from './design-token.js';
 import { resolveComputed } from './alias.js';
+import { isNameAt, isTokenName } from './alias-syntax.js';
 import type { LeafProperty, NonFactorable, TokenContexts } from '../resolver/chains.js';
 import { normalizeTokenValue } from '../handlers/built-in.js';
 import type { Resolver } from '../resolver/resolver.js';
@@ -113,15 +114,15 @@ class ModeAttribute {
 /**
  * The segments of a path to write at.
  *
- * @throws {InvalidTokenError} When a segment is empty, starts with `$`, or holds a brace
+ * @throws {InvalidTokenError} When a segment is empty, holds a brace, or starts with `$`, but for a `$root` that ends the path
  */
 function segmentsOf(path: string): string[] {
   const segments = path.split('.');
-  for (const segment of segments) {
+  for (const [i, segment] of segments.entries()) {
     if (segment === '') {
       throw new InvalidTokenError(`Invalid token path '${path}': a segment is empty.`);
     }
-    if (segment.startsWith('$') || segment.includes('{') || segment.includes('}')) {
+    if (!isNameAt(segments, i) || segment.includes('{') || segment.includes('}')) {
       throw new InvalidTokenError(`Invalid token name: ${segment}`);
     }
   }
@@ -144,9 +145,7 @@ function hasValueIn(node: DesignToken | ModeValues, mode: string): boolean {
 function holdsValue(node: unknown, mode: string | undefined): boolean {
   if (node instanceof DesignToken || node instanceof ModeValues) return mode === undefined || hasValueIn(node, mode);
   return (
-    typeof node === 'object' &&
-    node !== null &&
-    Object.entries(node).some(([key, child]) => !key.startsWith('$') && holdsValue(child, mode))
+    typeof node === 'object' && node !== null && Object.entries(node).some(([key, child]) => isTokenName(key) && holdsValue(child, mode))
   );
 }
 
@@ -431,7 +430,7 @@ export class Collection {
    *
    * Path validation ensures that:
    * - No path segment is empty (`a..b`, `''`)
-   * - No path segment starts with '$' (reserved for metadata)
+   * - No path segment starts with '$' (reserved for metadata), but for a `$root` that ends the path
    * - No path segment contains '{', '}', or '.' characters
    *
    * @param path - Dot-separated path to the token (e.g., "color.primary.blue")
@@ -512,7 +511,7 @@ export class Collection {
     if (occupant !== undefined && !(occupant instanceof DesignToken) && !(occupant instanceof ModeValues)) {
       throw new InvalidTokenError(
         `Cannot add '${path}': it is already a group containing ` +
-          `${Object.keys(occupant as TokenGroup).filter((key) => !key.startsWith('$')).length} ` +
+          `${Object.keys(occupant as TokenGroup).filter(isTokenName).length} ` +
           `token(s), so it cannot also be a token.`,
       );
     }
@@ -616,7 +615,7 @@ export class Collection {
   private navigate(path: string): TokenGroup | DesignToken | ModeValues | undefined {
     let current: TokenGroup | DesignToken | ModeValues | undefined = this.tokens;
     for (const part of path.split('.')) {
-      if (!current || part.startsWith('$') || current instanceof DesignToken || current instanceof ModeValues) {
+      if (!current || !isTokenName(part) || current instanceof DesignToken || current instanceof ModeValues) {
         return undefined;
       }
       current = current[part];
@@ -696,8 +695,10 @@ export class Collection {
    * ```
    */
   public setGroupAttribute(path: string, attribute: string, value: any, mode?: string): void {
-    if (!attribute.startsWith('$')) {
-      throw new InvalidTokenError(`Invalid group attribute '${attribute}'. Attributes must start with '$'.`);
+    if (isTokenName(attribute)) {
+      throw new InvalidTokenError(
+        `Invalid group attribute '${attribute}'. Attributes must start with '$'${attribute === '$root' ? ', and $root is a token' : ''}.`,
+      );
     }
 
     const pathParts = path === '' ? [] : segmentsOf(path); // the empty path is the root of the collection
@@ -767,8 +768,10 @@ export class Collection {
    * ```
    */
   public getGroupAttribute(path: string, attribute: string, mode: string = this.defaultMode): any | null {
-    if (!attribute.startsWith('$')) {
-      throw new InvalidTokenError(`Invalid group attribute '${attribute}'. Attributes must start with '$'.`);
+    if (isTokenName(attribute)) {
+      throw new InvalidTokenError(
+        `Invalid group attribute '${attribute}'. Attributes must start with '$'${attribute === '$root' ? ', and $root is a token' : ''}.`,
+      );
     }
     // An undeclared mode throws here as on every other read, whether or not the attribute differs between modes.
     mode = this.modeNamed(mode);
@@ -1044,7 +1047,7 @@ export class Collection {
     const traverse = (group: TokenGroup, at: string) => {
       for (const [key, node] of Object.entries(group)) {
         // Group metadata ($description, $type, …) is not a token.
-        if (key.startsWith('$')) continue;
+        if (!isTokenName(key)) continue;
         const path = at ? `${at}.${key}` : key;
         if (node instanceof DesignToken || node instanceof ModeValues) {
           if (holdsValue(node, mode)) paths.push(path);
@@ -1077,7 +1080,7 @@ export class Collection {
     if (typeof start !== 'object' || start === null || start instanceof DesignToken || start instanceof ModeValues) return [];
     const children: Child[] = [];
     for (const [key, node] of Object.entries(start as TokenGroup)) {
-      if (key.startsWith('$') || !holdsValue(node, at)) continue;
+      if (!isTokenName(key) || !holdsValue(node, at)) continue;
       const kind = node instanceof DesignToken || node instanceof ModeValues ? 'token' : 'group';
       children.push({ key, path: group === '' ? key : `${group}.${key}`, kind });
     }

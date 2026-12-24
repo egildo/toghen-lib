@@ -28,6 +28,7 @@ import { ResolverValidationError, InvalidInputError, InvalidReferenceError } fro
 import { referencesIn } from '../core/alias.js';
 import { isTokenName, isWholeReference } from '../core/alias-syntax.js';
 import { PathNotFoundError } from '../core/design-token.js';
+import { inherit, type Inheritance } from './extends.js';
 import { ChainIndex, LEAF_PROPERTIES, type Entry, type LeafProperty, type TokenContexts } from './chains.js';
 
 // ---------------------------------------------------------------------------
@@ -39,7 +40,8 @@ function unescapePointerSegment(segment: string): string {
   return segment.replace(/~1/g, '/').replace(/~0/g, '~');
 }
 
-const hasOwn = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key);
+/** @internal */
+export const hasOwn = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key);
 
 /**
  * The key of `at` a pointer segment names: the one written, or, when `at` has none of that name, the one it is
@@ -126,8 +128,11 @@ export const VERSIONS: unknown[] = ['2025-11-01', '2025.10'];
 /**
  * Refuses a name no path can hold in a tree of tokens: one with a dot, which separates the names of a path, and
  * `$root` anywhere but as a token of a group. What stands beside a `$value` is not read.
+ *
+ * @returns Whether a group there extends another, or a `$ref` stands in place of a token or a group
  */
-function validateNames(group: Record<string, any>, path: string[] = []): void {
+function validateNames(group: Record<string, any>, path: string[] = []): boolean {
+  let inherits = '$extends' in group || '$ref' in group;
   for (const [key, node] of Object.entries(group)) {
     if (!isTokenName(key) || typeof node !== 'object' || node === null || Array.isArray(node)) continue;
     const at = [...path, key];
@@ -139,10 +144,13 @@ function validateNames(group: Record<string, any>, path: string[] = []): void {
     }
     if (key === '$root') {
       if (!path.length) throw new InvalidTokenError('A $root at the root of a source belongs to no group. Give the token a name.');
-      if (!('$value' in node || '$ref' in node)) throw new InvalidTokenError(`"${at.join('.')}" is a group, and $root names a token.`);
+      // One with only a $description, say, is a context's word on the token a set gives.
+      if (!('$value' in node) && Object.keys(node).some(isTokenName))
+        throw new InvalidTokenError(`"${at.join('.')}" is a group, and $root names a token.`);
     }
-    if (!('$value' in node)) validateNames(node, at);
+    if (!('$value' in node) && validateNames(node, at)) inherits = true;
   }
+  return inherits;
 }
 
 /** The first two names equal regardless of case, as an input's names are matched. */
@@ -350,7 +358,18 @@ export class Resolver {
     const normalizedInput = this.validateAndNormalizeInput(input);
 
     // Stage 2 — ordering (flatten resolutionOrder into one token structure)
-    return this.buildOrderedTokens(normalizedInput);
+    const inheritance = this.inheritance();
+    if (!inheritance) return this.buildOrderedTokens(normalizedInput);
+
+    // The same over the entries with their references read out, and what the groups inherit under it.
+    const ordered = inheritance.entries.map((entry) => {
+      if (entry.kind === 'set') return entry.struct;
+      const wanted = normalizedInput[entry.name] ?? entry.default?.toLowerCase();
+      return entry.contexts[Object.keys(entry.contexts).find((context) => context.toLowerCase() === wanted)!];
+    });
+    const doc = ordered.reduce(deepMergeTokenStructures, {});
+    // `doc` twice: first for the order of the keys, its own before the inherited, then for its values to win.
+    return deepMergeTokenStructures(deepMergeTokenStructures(doc, inheritance.layer(doc)), doc);
   }
 
   /**
@@ -700,11 +719,43 @@ export class Resolver {
 
   private chainIndexCache?: ChainIndex;
 
-  /** The document flattened per `resolutionOrder` entry, and chains built over it on demand. */
+  /** Whether some source has a `$extends`, or a `$ref` in place of a token or a group: only then is there anything to inherit. */
+  private inherits = false;
+  private inheritanceCache?: Inheritance;
+
+  /**
+   * What the document's groups inherit; `undefined` for a document that says nothing of the kind.
+   *
+   * @throws {InvalidReferenceError} | {CircularReferenceError} As {@link inherit} does
+   */
+  private inheritance(): Inheritance | undefined {
+    if (!this.inherits) return undefined;
+    return (this.inheritanceCache ??= inherit(this.entries(), deepMergeTokenStructures));
+  }
+
+  /** Chains built on demand over the document's entries, the inherited tokens beneath them. */
   private chainIndex(): ChainIndex {
     if (this.chainIndexCache) return this.chainIndexCache;
+    const inheritance = this.inheritance();
+    let entries = inheritance?.entries ?? this.entries();
+    if (inheritance) {
+      const [first, ...rest] = entries;
+      const layer = inheritance.layer();
+      entries =
+        first?.kind === 'set'
+          ? [{ ...first, struct: deepMergeTokenStructures(layer, first.struct) }, ...rest]
+          : [{ kind: 'set', name: '$extends', struct: layer }, ...entries];
+    }
+    return (this.chainIndexCache = new ChainIndex(entries, deepMergeTokenStructures, {
+      collection: lookupName(this.doc.name ?? 'resolved'),
+      mode: (contexts) => this.getModeName(contexts),
+    }));
+  }
+
+  /** The document flattened per `resolutionOrder` entry. */
+  private entries(): Entry[] {
     const modifiers = this.collectEffectiveModifiers();
-    const entries: Entry[] = this.doc.resolutionOrder.map((item) => {
+    return this.doc.resolutionOrder.map((item) => {
       const ref = isReferenceObject(item) ? item.$ref : undefined;
       const isModifier = ref ? ref.startsWith('#/modifiers/') : (item as InlineModifier).type === 'modifier';
       const name = ref
@@ -718,10 +769,6 @@ export class Resolver {
       const fallback = Object.keys(mod.contexts).find((c) => c.toLowerCase() === mod.default?.toLowerCase());
       return { kind: 'modifier', name, contexts, default: fallback };
     });
-    return (this.chainIndexCache = new ChainIndex(entries, deepMergeTokenStructures, {
-      collection: lookupName(this.doc.name ?? 'resolved'),
-      mode: (contexts) => this.getModeName(contexts),
-    }));
   }
 
   /** The context of each modifier under `input`; an omitted modifier takes its default. */
@@ -757,6 +804,10 @@ export class Resolver {
       return node && hasOwn(node, prop) ? { v: node[prop] } : undefined;
     };
 
+    // `$root~theme`, a link of a $root's chain, is no name a collection takes.
+    // ponytail: a token written `root~theme` beside that $root would clash; no document has reason to.
+    const held = (p: string) => p.replace('.$root~', '.root~');
+
     // The tokens the answer needs, each with the properties it has under `input`, nested as a document. Its groups
     // have no prototype, so a group called `constructor` is made, never found.
     const struct: Record<string, any> = Object.create(null);
@@ -783,7 +834,7 @@ export class Resolver {
         if (p) node[prop] = p.v;
       }
       let at = struct;
-      const segs = key.split('.');
+      const segs = held(key).split('.');
       segs.forEach((seg, i) => {
         if (i === segs.length - 1) {
           at[seg] = node;
@@ -805,7 +856,7 @@ export class Resolver {
     this.loadTokensIntoCollection(struct, collection);
     const ds = new DesignSystem();
     ds.addCollection(collection);
-    return ds.resolveValue(`resolved.${path}`);
+    return ds.resolveValue(`resolved.${held(path)}`);
   }
 
   // -------------------------------------------------------------------------
@@ -1119,13 +1170,13 @@ export class Resolver {
     if (pathParts.length === 0 && obj.$extensions) collection.setGroupAttribute('', '$extensions', obj.$extensions, mode);
 
     for (const [key, value] of Object.entries(obj)) {
-      if (key.startsWith('$')) continue; // skip DTCG meta-keys at group level
+      if (!isTokenName(key)) continue; // skip DTCG meta-keys at group level
 
       const currentPath = [...pathParts, key];
 
       if (this.isDtcgToken(value)) {
         // DTCG forbids a token that is also a group (§5.2). A key beside the $value that holds no token is let be.
-        const child = Object.keys(value).find((name) => !name.startsWith('$') && this.holdsToken(value[name]));
+        const child = Object.keys(value).find((name) => isTokenName(name) && this.holdsToken(value[name]));
         if (child !== undefined) {
           const at = currentPath.join('.');
           throw new InvalidTokenError(`Cannot add '${at}.${child}': '${at}' is already a token, so it cannot also be a group.`);
@@ -1158,7 +1209,7 @@ export class Resolver {
   /** Whether a node is a token, or a group with one at some depth. */
   private holdsToken(node: unknown): boolean {
     if (typeof node !== 'object' || node === null || Array.isArray(node)) return false;
-    return this.isDtcgToken(node) || Object.entries(node).some(([key, child]) => !key.startsWith('$') && this.holdsToken(child));
+    return this.isDtcgToken(node) || Object.entries(node).some(([key, child]) => isTokenName(key) && this.holdsToken(child));
   }
 
   // -------------------------------------------------------------------------
@@ -1185,9 +1236,9 @@ export class Resolver {
 
     // A set MUST contain sources and a modifier MUST declare contexts, whatever a $ref to it overrides
     for (const [name, set] of Object.entries(this.doc.sets ?? {}))
-      validateSources(`The "sources" of set "${name}"`, set?.sources, (source) => validateNames(source));
+      validateSources(`The "sources" of set "${name}"`, set?.sources, this.readNames);
     for (const [name, modifier] of Object.entries(this.doc.modifiers ?? {}))
-      validateContexts(`modifier "${name}"`, modifier?.contexts, (source) => validateNames(source));
+      validateContexts(`modifier "${name}"`, modifier?.contexts, this.readNames);
 
     // Validate modifiers, with the overrides beside the $ref that names each
     const effective = this.collectEffectiveModifiers();
@@ -1206,8 +1257,12 @@ export class Resolver {
     }
   }
 
+  private readonly readNames = (source: Record<string, any>): void => {
+    if (validateNames(source)) this.inherits = true;
+  };
+
   private validateModifier(name: string, modifier: ResolverModifier): void {
-    validateContexts(`modifier "${name}"`, modifier.contexts, (source) => validateNames(source));
+    validateContexts(`modifier "${name}"`, modifier.contexts, this.readNames);
     const contextCount = Object.keys(modifier.contexts).length;
 
     if (contextCount === 0) {
@@ -1245,8 +1300,7 @@ export class Resolver {
         // Other pointers are refused when resolved.
         const m = /^#\/(sets|modifiers)\/([^/]+)/.exec(item.$ref);
         if (!m) continue;
-        if (m[1] === 'sets' && 'sources' in item)
-          validateSources(`The "sources" of $ref "${item.$ref}"`, item.sources, (source) => validateNames(source));
+        if (m[1] === 'sets' && 'sources' in item) validateSources(`The "sources" of $ref "${item.$ref}"`, item.sources, this.readNames);
         const name = pointerKey(m[2], this.doc[m[1] as 'sets' | 'modifiers']);
         if (seenNames.has(name)) {
           throw new ResolverValidationError(`Duplicate name "${name}" in resolutionOrder.`);
@@ -1276,7 +1330,7 @@ export class Resolver {
       if (typed.type === 'modifier') {
         this.validateModifier(typed.name, typed as InlineModifier);
       } else {
-        validateSources(`The "sources" of set "${typed.name}"`, (typed as InlineSet).sources, (source) => validateNames(source));
+        validateSources(`The "sources" of set "${typed.name}"`, (typed as InlineSet).sources, this.readNames);
       }
     }
   }

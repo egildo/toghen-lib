@@ -8,6 +8,7 @@
  * the files a person picked), and in a test (a `Map`).
  */
 
+import { isTokenName } from '../core/alias-syntax.js';
 import { InvalidReferenceError, ResolverValidationError } from './errors.js';
 import { isReferenceObject, type ResolverDocument, type TokenSource } from './types.js';
 import { pointerKey, resolveJsonPointer, validateContexts, validateSources, VERSIONS } from './resolver.js';
@@ -461,7 +462,7 @@ function recordOrigins(group: Record<string, unknown>, file: string, origins: Ma
 /** Calls `visit` for each token under `group`, a leaf with a `$value`, with its dotted path. */
 function eachToken(group: Record<string, unknown>, path: string[], visit: (path: string, token: Record<string, unknown>) => void): void {
   for (const [key, value] of Object.entries(group)) {
-    if (key.startsWith('$') || value === null || typeof value !== 'object') continue;
+    if (!isTokenName(key) || value === null || typeof value !== 'object') continue;
     const at = [...path, key];
     if ('$value' in value) visit(at.join('.'), value as Record<string, unknown>);
     else eachToken(value as Record<string, unknown>, at, visit);

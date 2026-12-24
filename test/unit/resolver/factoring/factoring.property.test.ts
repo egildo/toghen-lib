@@ -31,6 +31,13 @@ const CORPORA: { name: string; opts: GenOptions; partialsPossible: boolean; cell
     partialsPossible: false,
     cells: { compared: 51269, skipped: 0 },
   },
+  { name: 'inheritance', opts: { inherits: true }, partialsPossible: true, cells: { compared: 160716, skipped: 6859 } },
+  {
+    name: 'inheritance, no aliases',
+    opts: { inherits: true, aliases: false },
+    partialsPossible: true,
+    cells: { compared: 171392, skipped: 0 },
+  },
 ];
 
 /**
@@ -47,6 +54,7 @@ function rawValue(resolver: Resolver, path: string, input: Record<string, string
 function checkDocument(
   doc: Parameters<typeof generate>[0] extends number ? ReturnType<typeof generate> : never,
   where: string,
+  inherits = false,
 ): { reported: number; compared: number; skipped: number } {
   const resolver = new Resolver(doc);
   const perms = resolver.getPermutations();
@@ -74,7 +82,11 @@ function checkDocument(
       const at = `${where} ${path} ${JSON.stringify(input)}`;
 
       // chains reproduce the resolver, property by property, reading links only
-      if (!flagged.has('$value')) assert.deepEqual(evalChain(resolver, ctxs.chains.$value, input), want?.$value, `${at} $value`);
+      const chained = evalChain(resolver, ctxs.chains.$value, input);
+      // An inherited token whose source has no value here: its chain keeps the reference, which then names nothing.
+      const source = !want && inherits && typeof chained === 'string' && /^\{([^{}]+)\}$/.exec(chained)?.[1];
+      if (source) assert.equal(rawValue(resolver, source, input), undefined, `${at} a hole with a source`);
+      else if (!flagged.has('$value')) assert.deepEqual(chained, want?.$value, `${at} $value`);
       if (want)
         for (const p of PROPS.slice(1) as LeafProperty[])
           if (!flagged.has(p)) assert.deepEqual(evalChain(resolver, ctxs.chains[p], input), want[p], `${at} ${p}`);
@@ -126,7 +138,7 @@ describe('factoring: seeded random documents', () => {
       let reported = 0;
       const cells = { compared: 0, skipped: 0 };
       for (let seed = 1; seed <= SEEDS; seed++) {
-        const checked = checkDocument(generate(seed, corpus.opts), `seed ${seed}`);
+        const checked = checkDocument(generate(seed, corpus.opts), `seed ${seed}`, corpus.opts.inherits);
         reported += checked.reported;
         cells.compared += checked.compared;
         cells.skipped += checked.skipped;
