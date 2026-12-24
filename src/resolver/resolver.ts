@@ -11,7 +11,7 @@
  */
 
 import { DesignSystem } from '../core/design-system.js';
-import { Collection, type ModeModifier } from '../core/collection.js';
+import { Collection, lookupName, type ModeModifier } from '../core/collection.js';
 import { DesignToken, InvalidTokenError } from '../core/design-token.js';
 import {
   type ResolverDocument,
@@ -719,7 +719,7 @@ export class Resolver {
       return { kind: 'modifier', name, contexts, default: fallback };
     });
     return (this.chainIndexCache = new ChainIndex(entries, deepMergeTokenStructures, {
-      collection: this.doc.name ?? 'resolved',
+      collection: lookupName(this.doc.name ?? 'resolved'),
       mode: (contexts) => this.getModeName(contexts),
     }));
   }

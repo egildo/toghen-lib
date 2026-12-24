@@ -122,6 +122,13 @@ function segmentsOf(path: string): string[] {
   return segments;
 }
 
+/**
+ * A name as a collection holds it: each dot is a hyphen, since a lookup path is split at dots. `Kit 2.0` is `Kit 2-0`.
+ *
+ * @internal
+ */
+export const lookupName = (name: string): string => name.replace(/\./g, '-');
+
 /** A plain token holds its value in every mode; a per-mode leaf only in the modes it was given. */
 function hasValueIn(node: DesignToken | ModeValues, mode: string): boolean {
   return node instanceof DesignToken || node.has(mode);
@@ -223,7 +230,7 @@ class ModeValues {
  */
 export class Collection {
   /**
-   * The unique name identifier for this collection.
+   * The unique name identifier for this collection, each dot of the one given written as a hyphen.
    * Used to reference the collection within a design system.
    */
   public readonly name: string;
@@ -264,7 +271,7 @@ export class Collection {
   /**
    * Creates a new Collection instance with the specified name and modes.
    *
-   * @param name - Unique identifier for the collection
+   * @param name - Unique identifier for the collection; a dot in it is written as a hyphen (see {@link lookupName})
    * @param modes - Array of mode names (defaults to ['default'])
    *
    * @example
@@ -289,7 +296,7 @@ export class Collection {
       throw new InvalidModeError(`Collection '${name}' declares duplicate mode(s): ${[...new Set(duplicates)].join(', ')}.`);
     }
 
-    this.name = name;
+    this.name = lookupName(name);
     this.modes = [...modes];
     this.defaultMode = modes[0];
     // The root of the token hierarchy. Every group is an object with no prototype, so a name the Object

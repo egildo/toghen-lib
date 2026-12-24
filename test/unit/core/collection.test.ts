@@ -4,6 +4,11 @@ import { Collection } from '../../../src/core/collection.js';
 import { DesignToken, InvalidModeError, InvalidTokenError } from '../../../src/core/design-token.js';
 
 describe('Collection', () => {
+  it('writes a dot in its name as a hyphen, since a lookup path is split at dots', () => {
+    assert.equal(new Collection('Kit 2.0').name, 'Kit 2-0');
+    assert.equal(new Collection('a.b.c').name, 'a-b-c');
+  });
+
   it('should correctly set and get a token', () => {
     const collection = new Collection('test');
     const token = new DesignToken('value', 'type');

@@ -1493,6 +1493,42 @@ describe('Resolver — the names of a document', () => {
   });
 });
 
+describe('Resolver — a dot in the name of the document', () => {
+  const made = (ink: unknown = srgb(0, 0, 0)) =>
+    new Resolver({
+      version: '2025-11-01',
+      name: 'Kit 2.0',
+      sets: { base: { sources: [{ color: { $type: 'color', ink: { $value: ink }, text: { $value: '{color.ink}' } } }] } },
+      resolutionOrder: [{ $ref: '#/sets/base' }],
+    });
+
+  it('is a hyphen in the collection of every build, and stays in the name of the resolver', () => {
+    const r = made();
+    assert.equal(r.name, 'Kit 2.0');
+    for (const system of [r.resolveToDesignSystem(), r.resolveAllToDesignSystem(), r.resolveContextsToDesignSystem()]) {
+      assert.deepEqual(system.getCollectionNames(), ['Kit 2-0']);
+      assert.deepEqual(system.resolveValue('Kit 2-0.color.text'), srgb(0, 0, 0));
+      assert.equal(system.referencesOf('color.text')[0].to, 'Kit 2-0.color.ink');
+      assert.equal(system.cssPropertyNameOf('color.text'), '--color-text');
+    }
+  });
+
+  it('is a hyphen in the errors of a chain, as in the build', () => {
+    assert.throws(() => made('nope').contextsOf('color.ink'), /"Kit 2-0\.color\.ink"/);
+    assert.throws(
+      () => made('{color.gone}').dependsOn('color.ink'),
+      (e: any) => e.collectionName === 'Kit 2-0',
+    );
+  });
+
+  it('is a hyphen in the name load() takes from a folder', async () => {
+    const { document } = await load('kits/v1.2/a.tokens.json', {
+      read: async () => JSON.stringify({ gap: { $type: 'dimension', $value: px(4) } }),
+    });
+    assert.deepEqual(new Resolver(document).resolveToDesignSystem().resolveValue('v1-2.gap'), px(4));
+  });
+});
+
 describe('Resolver — a $type at the root of a source', () => {
   const sources = (...list: object[]) =>
     new Resolver({ version: '2025-11-01', name: 'ds', sets: { base: { sources: list } }, resolutionOrder: [{ $ref: '#/sets/base' }] });
