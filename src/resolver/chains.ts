@@ -7,14 +7,15 @@
  * it adds a link; a modifier all of whose contexts define it ends the walk.
  * A link reads only its own modifier's context.
  *
- * The one thing a chain cannot represent is a plain-object `$value` merged
- * onto a plain-object `$value` beneath it, where the result differs from the
- * incoming object alone (a partial composite). Such a property is reported
+ * A `$value` is replaced whole. The one thing a chain cannot represent is
+ * `$extensions` merged onto the `$extensions` beneath them, where the result
+ * differs from the incoming object alone (a partial composite). They are reported
  * when the resolver would output it: some way through the contexts reaches
  * the end of `resolutionOrder` with no later entry replacing it whole.
  *
  * See specs.md, "Querying one token across contexts".
  */
+import { isTokenName } from '../core/alias-syntax.js';
 import { referencesIn } from '../core/alias.js';
 import { CircularReferenceError, PathNotFoundError, UnresolvableReferenceError } from '../core/design-token.js';
 import { normalizeTokenValue } from '../handlers/built-in.js';
@@ -131,7 +132,7 @@ export class ChainIndex {
   ) {
     const collect = (node: Rec, prefix: string[]) => {
       for (const [k, v] of Object.entries(node)) {
-        if (k.startsWith('$') || !isPlain(v)) continue;
+        if (!isTokenName(k) || !isPlain(v)) continue;
         if (has(v, '$value')) this.tokenPaths.add([...prefix, k].join('.'));
         collect(v, [...prefix, k]);
       }
@@ -212,7 +213,10 @@ export class ChainIndex {
             `The document already holds a token at "${l.path}", the generated path of "${path}" for modifier "${l.modifier}".`,
           );
 
-    return { chain: { property: prop, links, base: base?.v, holes: holesOf(links, !!base) }, report: this.partial(path, prop, segs) };
+    return {
+      chain: { property: prop, links, base: base?.v, holes: holesOf(links, !!base) },
+      report: prop === '$value' ? undefined : this.partial(path, prop, segs),
+    };
   }
 
   /** A `$value` chain in the shape lib stores, each value for the token's own type where it is read; a reference stays as written. */
@@ -338,14 +342,7 @@ export class ChainIndex {
   }
 
   private directOf(token: string, from: number): string[] {
-    const { chain, report } = this.analyse(token, '$value');
-    // a partial composite lets an earlier modifier show through, so the chain's stopping point proves nothing
-    if (report) {
-      const segs = token.split('.');
-      return this.entries.flatMap((e) =>
-        e.kind === 'modifier' && Object.values(e.contexts).some((s) => get(s, segs, '$value')) ? [e.name] : [],
-      );
-    }
+    const { chain } = this.analyse(token, '$value');
     return (chain?.links ?? []).slice(from).map((l) => l.modifier);
   }
 

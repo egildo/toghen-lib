@@ -14,7 +14,7 @@ export const isPlainObject = (v: unknown): v is Record<string, Json> => typeof v
 /** Flatten a token structure to Map<"a.b.c", token object>; an object with `$value` is a token. */
 export function flattenTokens(structure: Record<string, Json>, prefix: string[] = [], out = new Map<string, Json>()) {
   for (const [key, value] of Object.entries(structure)) {
-    if (key.startsWith('$') || !isPlainObject(value)) continue;
+    if ((key.startsWith('$') && key !== '$root') || !isPlainObject(value)) continue;
     if ('$value' in value) out.set([...prefix, key].join('.'), value);
     else flattenTokens(value, [...prefix, key], out);
   }

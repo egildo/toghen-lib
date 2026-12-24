@@ -4,6 +4,11 @@ import { Collection } from '../../../src/core/collection.js';
 import { DesignToken, InvalidModeError, InvalidTokenError } from '../../../src/core/design-token.js';
 
 describe('Collection', () => {
+  it('writes a dot in its name as a hyphen, since a lookup path is split at dots', () => {
+    assert.equal(new Collection('Kit 2.0').name, 'Kit 2-0');
+    assert.equal(new Collection('a.b.c').name, 'a-b-c');
+  });
+
   it('should correctly set and get a token', () => {
     const collection = new Collection('test');
     const token = new DesignToken('value', 'type');
@@ -19,6 +24,27 @@ describe('Collection', () => {
 
     assert.throws(() => collection.setToken('$group.token', token), /Invalid token name/);
     assert.throws(() => collection.setToken('group.token{', token), /Invalid token name/);
+  });
+
+  it('holds $root as the token of its group, and nowhere else', () => {
+    const c = new Collection('c');
+    c.setToken('brand.$root', new DesignToken('a', 'x'));
+    c.setToken('brand.light', new DesignToken('b', 'x'));
+    assert.equal(c.getToken('brand.$root')!.$value, 'a');
+    assert.equal(c.getNodeKind('brand.$root'), 'token');
+    assert.equal(c.getNodeKind('brand'), 'group');
+    assert.deepStrictEqual(c.getAllPaths(), ['brand.$root', 'brand.light']);
+    assert.deepStrictEqual(c.childrenOf('brand')[0], { key: '$root', path: 'brand.$root', kind: 'token' });
+    for (const path of ['$root', 'brand.$root.x', 'brand.$value']) {
+      assert.throws(() => c.setToken(path, new DesignToken('c', 'x')), /Invalid token name/, path);
+    }
+    assert.throws(() => c.setGroupAttribute('brand', '$root', 'c'), /\$root is a token/);
+    assert.throws(() => c.getGroupAttribute('brand', '$root'), /\$root is a token/);
+    assert.throws(() => c.setToken('brand', new DesignToken('c', 'x')), /already a group/);
+    c.setToken('brands', new DesignToken('d', 'x'));
+    assert.deepStrictEqual(c.check().sameCssName, []);
+    c.setToken('Brand', new DesignToken('e', 'x'));
+    assert.deepStrictEqual(c.check().sameCssName, [{ name: '--brand', paths: ['brand.$root', 'Brand'] }]);
   });
 
   it('should handle multi-mode tokens', () => {

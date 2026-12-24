@@ -106,6 +106,8 @@ function readColor(fragment: string, whole: string): Color {
   if (!parsed) {
     throw new Error(fragment === whole ? 'it is not a CSS colour.' : `'${fragment}' is not a CSS colour.`);
   }
+  // culori leaves the alpha out for `none`, as for one not written; CSS reads a missing alpha as 0.
+  if (parsed.alpha === undefined && /\/\s*none\s*\)$/.test(lower)) return { ...parsed, alpha: 0 };
   return parsed;
 }
 

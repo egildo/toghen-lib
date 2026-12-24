@@ -1,8 +1,6 @@
-import { Collection, inheritedAttribute } from './collection.js';
-import { DesignToken, CollectionNotFoundError, InvalidTokenError, PathNotFoundError } from './design-token.js';
-import { referencesIn, resolveTokenValue, resolveTypeThroughAlias, type TokenReference } from './alias.js';
-import { holdsReference } from './alias-syntax.js';
-import { computeTokenValue } from '../handlers/built-in.js';
+import { Collection } from './collection.js';
+import { DesignToken, CollectionNotFoundError, PathNotFoundError } from './design-token.js';
+import { referencesIn, resolveComputed, resolvedTypeOf, type TokenReference } from './alias.js';
 import { cssPropertyName } from '../utils/css-name.js';
 
 /**
@@ -151,7 +149,8 @@ export class DesignSystem {
    *   A member is not a token: `resolveToken()` does not see it.
    *
    * @param path - Full lookup path (format: "collectionName.tokenPath[.member...]")
-   * @param mode - The mode to resolve in (defaults to 'default')
+   * @param mode - The mode to resolve in; left out, the collection's default. `'default'` is the mode of that name
+   *   where there is one, and otherwise the default mode
    * @returns The fully resolved value of the token, or of the member the path names
    *
    * @throws {PathNotFoundError} When the path format is invalid, no token is found,
@@ -193,7 +192,7 @@ export class DesignSystem {
    * // designSystem.resolveValue('colors.circular1'); // Throws CircularReferenceError
    * ```
    */
-  public resolveValue(path: string, mode = 'default'): any {
+  public resolveValue(path: string, mode?: string): any {
     const { collection, tokenPath, resolveMode } = this.locate(path, mode);
 
     // A token cannot contain tokens, so the first prefix that is
@@ -203,7 +202,7 @@ export class DesignSystem {
       const ownerPath = segments.slice(0, i).join('.');
       const token = collection.getToken(ownerPath, resolveMode);
       if (token) {
-        const value = this.resolveComputed(token, collection, resolveMode, ownerPath);
+        const value = resolveComputed(token, collection, resolveMode, ownerPath);
         return memberOf(value, ownerPath, segments.slice(i));
       }
     }
@@ -229,7 +228,7 @@ export class DesignSystem {
    * Order is document order of members, depth-first. A literal makes none.
    *
    * @param path - Lookup path of a token (format: "collectionName.tokenPath")
-   * @param mode - The mode to read (defaults to 'default'), respected exactly as
+   * @param mode - The mode to read (defaults to the collection's default), respected exactly as
    *   `resolveValue()` respects it
    * @returns The references, possibly none
    *
@@ -244,7 +243,7 @@ export class DesignSystem {
    * system.referencesOf('ds.color.brand');     // []
    * ```
    */
-  public referencesOf(path: string, mode = 'default'): TokenReference[] {
+  public referencesOf(path: string, mode?: string): TokenReference[] {
     const { collection, tokenPath, resolveMode } = this.locate(path, mode);
     const token = collection.getToken(tokenPath, resolveMode);
     if (!token) {
@@ -268,7 +267,7 @@ export class DesignSystem {
    * ```
    */
   public cssPropertyNameOf(path: string): string {
-    const { collection, tokenPath } = this.locate(path, 'default');
+    const { collection, tokenPath } = this.locate(path);
     if (collection.getNodeKind(tokenPath) !== 'token') {
       throw new PathNotFoundError(`Token '${tokenPath}' not found in collection '${collection.name}'.`);
     }
@@ -306,7 +305,7 @@ export class DesignSystem {
    * token's `$value`. See `resolveValue()` for why the two differ.
    *
    * @param path - Full lookup path
-   * @param mode - Requested mode, or `'default'` for the collection's own default
+   * @param mode - Requested mode; left out, the collection's own default
    * @returns The collection, the path within it, and a concrete mode
    *
    * @throws {PathNotFoundError} When the path has no collection segment
@@ -314,7 +313,7 @@ export class DesignSystem {
    *
    * @private
    */
-  private locate(path: string, mode: string): { collection: Collection; tokenPath: string; resolveMode: string } {
+  private locate(path: string, mode?: string): { collection: Collection; tokenPath: string; resolveMode: string } {
     const parts = this.lookupPath(path).split('.');
     if (parts.length < 2) {
       // Adjusted for collection.token format
@@ -329,7 +328,9 @@ export class DesignSystem {
       throw new CollectionNotFoundError(`Collection '${collectionName}' not found.`);
     }
 
-    const resolveMode = mode === 'default' ? collection.getDefaultMode() : mode;
+    // `'default'` is the mode of that name where there is one, and otherwise the default mode.
+    const omitted = mode === undefined || (mode === 'default' && !collection.getModes().includes(mode));
+    const resolveMode = omitted ? collection.getDefaultMode() : mode;
     return { collection, tokenPath, resolveMode };
   }
 
@@ -343,7 +344,7 @@ export class DesignSystem {
    *   collection or the token is not there
    * @throws {InvalidTokenError} When the resolved value cannot be computed for its type
    */
-  public resolveToken(path: string, mode = 'default'): DesignToken | null {
+  public resolveToken(path: string, mode?: string): DesignToken | null {
     // Only a *lookup* miss yields null — that is what the `| null` return type
     // has always meant. Resolution failures (a dangling or circular reference,
     // an uninterpolatable value) are deliberately allowed to propagate: folding
@@ -360,48 +361,11 @@ export class DesignSystem {
     const tokenData = collection.getToken(tokenPath, resolveMode);
     if (!tokenData) return null;
 
-    const type = this.typeOf(tokenData, collection, resolveMode, tokenPath);
-    const resolvedValue = this.resolveComputed(tokenData, collection, resolveMode, tokenPath);
+    const type = resolvedTypeOf(tokenData, collection, resolveMode, tokenPath);
+    const resolvedValue = resolveComputed(tokenData, collection, resolveMode, tokenPath);
     const token = new DesignToken(resolvedValue, type, tokenData.$description, tokenData.$extensions);
 
     return token;
-  }
-
-  /**
-   * W3C DTCG §5.2.2 type precedence: the token's own `$type`, else the resolved type of the token
-   * it references, else the nearest parent group's `$type`; `''` when none says.
-   */
-  private typeOf(token: DesignToken, collection: Collection, mode: string, tokenPath: string): string {
-    return (
-      token.$type ||
-      resolveTypeThroughAlias(token.$value, collection, mode, tokenPath) ||
-      inheritedAttribute(collection, tokenPath, '$type', mode) ||
-      ''
-    );
-  }
-
-  /**
-   * A token's value resolved, then computed: the read gate. A value written with a reference has no
-   * shape until it resolves, so once resolved it goes through its type's gate (`color-mix(in srgb,
-   * {ink} 5%, transparent)` becomes a structured colour). A literal was computed on load and is
-   * returned as stored.
-   *
-   * @throws {InvalidTokenError} When the resolved value cannot be computed for its type, naming the
-   *   token, the mode, the member and the reason
-   */
-  private resolveComputed(token: DesignToken, collection: Collection, mode: string, tokenPath: string): unknown {
-    const value = resolveTokenValue(token, collection, mode, tokenPath);
-    if (!holdsReference(token.$value)) return value;
-    const path = `${collection.name}.${tokenPath}`;
-    try {
-      return computeTokenValue(this.typeOf(token, collection, mode, tokenPath), value, path);
-    } catch (error) {
-      const message = (error as Error).message;
-      const prefix = `Token "${path}"`;
-      throw new InvalidTokenError(
-        message.startsWith(prefix) ? `${prefix} (mode "${mode}")${message.slice(prefix.length)}` : `${prefix} (mode "${mode}"): ${message}`,
-      );
-    }
   }
 
   /**

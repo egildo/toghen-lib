@@ -17,6 +17,10 @@ test('cssPropertyName', async (t) => {
     assert.strictEqual(cssPropertyName('ds.Colors.Primary'), '--colors-primary');
   });
 
+  await t.test("gives a group's $root the name of the group", () => {
+    assert.strictEqual(cssPropertyName('ds.color.brand.$root'), '--color-brand');
+  });
+
   await t.test('escapes what an identifier cannot hold, as cssLinkName does', () => {
     assert.strictEqual(cssPropertyName('ds.size.1/2'), '--size-1\\/2');
     assert.strictEqual(cssPropertyName('ds.opacity.50%'), '--opacity-50\\%');

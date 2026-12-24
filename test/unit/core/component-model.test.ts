@@ -5,7 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { Collection, DesignToken, InvalidTokenError, Resolver, type ResolverDocument } from '../../../src/index.js';
+import { Collection, DesignSystem, DesignToken, InvalidTokenError, Resolver, type ResolverDocument } from '../../../src/index.js';
 
 const srgb = (v: number) => ({ colorSpace: 'srgb', components: [v, v, v] });
 const px = (value: number) => ({ value, unit: 'px' });
@@ -214,14 +214,14 @@ describe('the document-wide check', () => {
         base: {
           sources: [
             {
-              shadow: { $type: 'shadow', $value: { color: srgb(0), offsetX: px(0), offsetY: px(2), blur: px(4), spread: px(0) } },
+              gap: { $type: 'dimension', $value: px(4), $extensions: { 'org.example': { step: 1, note: 'gap' } } },
               ok: color(1),
             },
           ],
         },
       },
       modifiers: {
-        elevation: { default: 'low', contexts: { low: [], high: [{ shadow: { $value: { blur: px(12) } } }] } },
+        elevation: { default: 'low', contexts: { low: [], high: [{ gap: { $extensions: { 'org.example': { step: 2 } } } }] } },
         theme: { default: 'light', contexts: { light: [], dark: [{ night: color(0.1) }] } },
       },
       resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/elevation' }, { $ref: '#/modifiers/theme' }],
@@ -234,7 +234,7 @@ describe('the document-wide check', () => {
     ]);
     assert.deepEqual(
       found.nonFactorable.map((n) => [n.path, n.property]),
-      [['shadow', '$value']],
+      [['gap', '$extensions']],
     );
   });
 
@@ -248,6 +248,7 @@ describe('the document-wide check', () => {
       nonFactorable: [],
       sameCssName: [],
       unresolvable: [],
+      uncomputable: [],
     });
   });
 });
@@ -320,9 +321,33 @@ describe('the document-wide check: references that do not resolve', () => {
     );
   });
 
-  it('leaves out a non-scalar interpolated into a string: the reference resolves, and the value is refused', () => {
-    const c = themed({ font: { $type: 'fontFamily', $value: ['Inter', 'system-ui'] }, label: { $value: 'set in {font}' } });
-    assert.deepEqual(c.check().unresolvable, []);
+  it('lists apart a value its type refuses, and a non-scalar inside a string: the reference resolves', () => {
+    const c = themed(
+      {
+        inset: { $value: '8px 12px' },
+        ink: color(0.1),
+        gap: { $type: 'dimension', $value: px(4) },
+        font: { $type: 'fontFamily', $value: ['Inter', 'system-ui'] },
+        pad: { $type: 'dimension', $value: '{gap}' },
+        shadow: { $type: 'shadow', $value: { color: '{ink}', offsetX: px(0), offsetY: '{inset}', blur: px(4), spread: px(0) } },
+        tint: { $type: 'color', $value: '{gap}' },
+        label: { $value: 'set in {font}' },
+      },
+      { pad: { $value: '{inset}' } },
+    );
+    const { uncomputable, unresolvable } = c.check();
+    assert.deepEqual(unresolvable, []);
+    const dark = c.getModes().filter((mode) => mode.startsWith('dark'));
+    assert.equal(dark.length, 2);
+    // In document order, then in the order of the modes; and each is what a read of the token throws.
+    assert.deepEqual(
+      uncomputable.map(({ path, mode }) => [path, mode]),
+      [...dark.map((mode) => ['pad', mode]), ...['shadow', 'tint', 'label'].flatMap((path) => c.getModes().map((mode) => [path, mode]))],
+    );
+    const system = new DesignSystem();
+    system.addCollection(c);
+    for (const { path, mode, reason } of uncomputable) assert.throws(() => system.resolveValue(`ui.${path}`, mode), { message: reason });
+    assert.match(uncomputable.find(({ path }) => path === 'shadow')!.reason, /offsetY/);
   });
 
   it('lists none in a document whose references all resolve', () => {
@@ -337,6 +362,7 @@ describe('the document-wide check: references that do not resolve', () => {
       { ink: color(0.9) },
     );
     assert.deepEqual(c.check().unresolvable, []);
+    assert.deepEqual(c.check().uncomputable, []);
   });
 
   it('lists a token added by hand that refers to nothing', () => {

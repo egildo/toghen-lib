@@ -8,7 +8,8 @@ import {
   UnresolvableReferenceError,
   type UnresolvableReferenceReason,
 } from './design-token.js';
-import { resolveTokenValue } from './alias.js';
+import { resolveComputed } from './alias.js';
+import { isNameAt, isTokenName } from './alias-syntax.js';
 import type { LeafProperty, NonFactorable, TokenContexts } from '../resolver/chains.js';
 import { normalizeTokenValue } from '../handlers/built-in.js';
 import type { Resolver } from '../resolver/resolver.js';
@@ -84,7 +85,7 @@ export interface Check {
   incomplete: Array<{ path: string; missingModes: string[] }>;
   /** Tokens whose chain has combinations of contexts with no value (a collection built from a resolver document). */
   holes: Array<{ path: string; property: LeafProperty; holes: Array<Record<string, string>> }>;
-  /** Tokens whose value one context overrides in part, so no chain can say it (a collection built from a resolver document). */
+  /** Tokens whose `$extensions` one context gives in part, so no chain can say them (a collection built from a resolver document). */
   nonFactorable: NonFactorable[];
   /** Tokens `cssPropertyName` gives one custom-property name (`a.b` and `a-b`), each name with its paths in document order. */
   sameCssName: Array<{ name: string; paths: string[] }>;
@@ -94,6 +95,12 @@ export interface Check {
    * closes it.
    */
   unresolvable: Array<{ path: string; mode: string; reference: string; reason: UnresolvableReferenceReason | 'circular' }>;
+  /**
+   * Tokens whose references all resolve, to a value that is refused, once for each mode: one the token's type cannot
+   * hold (a `dimension` that refers to `8px 12px`), or an object or a list inside a string. `reason` is the message of
+   * the error a read of the token throws.
+   */
+  uncomputable: Array<{ path: string; mode: string; reason: string }>;
 }
 
 /**
@@ -107,20 +114,27 @@ class ModeAttribute {
 /**
  * The segments of a path to write at.
  *
- * @throws {InvalidTokenError} When a segment is empty, starts with `$`, or holds a brace
+ * @throws {InvalidTokenError} When a segment is empty, holds a brace, or starts with `$`, but for a `$root` that ends the path
  */
 function segmentsOf(path: string): string[] {
   const segments = path.split('.');
-  for (const segment of segments) {
+  for (const [i, segment] of segments.entries()) {
     if (segment === '') {
       throw new InvalidTokenError(`Invalid token path '${path}': a segment is empty.`);
     }
-    if (segment.startsWith('$') || segment.includes('{') || segment.includes('}')) {
+    if (!isNameAt(segments, i) || segment.includes('{') || segment.includes('}')) {
       throw new InvalidTokenError(`Invalid token name: ${segment}`);
     }
   }
   return segments;
 }
+
+/**
+ * A name as a collection holds it: each dot is a hyphen, since a lookup path is split at dots. `Kit 2.0` is `Kit 2-0`.
+ *
+ * @internal
+ */
+export const lookupName = (name: string): string => name.replace(/\./g, '-');
 
 /** A plain token holds its value in every mode; a per-mode leaf only in the modes it was given. */
 function hasValueIn(node: DesignToken | ModeValues, mode: string): boolean {
@@ -131,9 +145,7 @@ function hasValueIn(node: DesignToken | ModeValues, mode: string): boolean {
 function holdsValue(node: unknown, mode: string | undefined): boolean {
   if (node instanceof DesignToken || node instanceof ModeValues) return mode === undefined || hasValueIn(node, mode);
   return (
-    typeof node === 'object' &&
-    node !== null &&
-    Object.entries(node).some(([key, child]) => !key.startsWith('$') && holdsValue(child, mode))
+    typeof node === 'object' && node !== null && Object.entries(node).some(([key, child]) => isTokenName(key) && holdsValue(child, mode))
   );
 }
 
@@ -223,7 +235,7 @@ class ModeValues {
  */
 export class Collection {
   /**
-   * The unique name identifier for this collection.
+   * The unique name identifier for this collection, each dot of the one given written as a hyphen.
    * Used to reference the collection within a design system.
    */
   public readonly name: string;
@@ -264,7 +276,7 @@ export class Collection {
   /**
    * Creates a new Collection instance with the specified name and modes.
    *
-   * @param name - Unique identifier for the collection
+   * @param name - Unique identifier for the collection; a dot in it is written as a hyphen (see {@link lookupName})
    * @param modes - Array of mode names (defaults to ['default'])
    *
    * @example
@@ -289,7 +301,7 @@ export class Collection {
       throw new InvalidModeError(`Collection '${name}' declares duplicate mode(s): ${[...new Set(duplicates)].join(', ')}.`);
     }
 
-    this.name = name;
+    this.name = lookupName(name);
     this.modes = [...modes];
     this.defaultMode = modes[0];
     // The root of the token hierarchy. Every group is an object with no prototype, so a name the Object
@@ -418,7 +430,7 @@ export class Collection {
    *
    * Path validation ensures that:
    * - No path segment is empty (`a..b`, `''`)
-   * - No path segment starts with '$' (reserved for metadata)
+   * - No path segment starts with '$' (reserved for metadata), but for a `$root` that ends the path
    * - No path segment contains '{', '}', or '.' characters
    *
    * @param path - Dot-separated path to the token (e.g., "color.primary.blue")
@@ -499,7 +511,7 @@ export class Collection {
     if (occupant !== undefined && !(occupant instanceof DesignToken) && !(occupant instanceof ModeValues)) {
       throw new InvalidTokenError(
         `Cannot add '${path}': it is already a group containing ` +
-          `${Object.keys(occupant as TokenGroup).filter((key) => !key.startsWith('$')).length} ` +
+          `${Object.keys(occupant as TokenGroup).filter(isTokenName).length} ` +
           `token(s), so it cannot also be a token.`,
       );
     }
@@ -603,7 +615,7 @@ export class Collection {
   private navigate(path: string): TokenGroup | DesignToken | ModeValues | undefined {
     let current: TokenGroup | DesignToken | ModeValues | undefined = this.tokens;
     for (const part of path.split('.')) {
-      if (!current || part.startsWith('$') || current instanceof DesignToken || current instanceof ModeValues) {
+      if (!current || !isTokenName(part) || current instanceof DesignToken || current instanceof ModeValues) {
         return undefined;
       }
       current = current[part];
@@ -683,8 +695,10 @@ export class Collection {
    * ```
    */
   public setGroupAttribute(path: string, attribute: string, value: any, mode?: string): void {
-    if (!attribute.startsWith('$')) {
-      throw new InvalidTokenError(`Invalid group attribute '${attribute}'. Attributes must start with '$'.`);
+    if (isTokenName(attribute)) {
+      throw new InvalidTokenError(
+        `Invalid group attribute '${attribute}'. Attributes must start with '$'${attribute === '$root' ? ', and $root is a token' : ''}.`,
+      );
     }
 
     const pathParts = path === '' ? [] : segmentsOf(path); // the empty path is the root of the collection
@@ -754,8 +768,10 @@ export class Collection {
    * ```
    */
   public getGroupAttribute(path: string, attribute: string, mode: string = this.defaultMode): any | null {
-    if (!attribute.startsWith('$')) {
-      throw new InvalidTokenError(`Invalid group attribute '${attribute}'. Attributes must start with '$'.`);
+    if (isTokenName(attribute)) {
+      throw new InvalidTokenError(
+        `Invalid group attribute '${attribute}'. Attributes must start with '$'${attribute === '$root' ? ', and $root is a token' : ''}.`,
+      );
     }
     // An undeclared mode throws here as on every other read, whether or not the attribute differs between modes.
     mode = this.modeNamed(mode);
@@ -955,12 +971,13 @@ export class Collection {
 
   /**
    * What is wrong with the collection's tokens, in one call: the tokens with no value in some mode, the tokens with
-   * one custom-property name, the tokens that throw when resolved in a mode and, for a collection built from a
-   * resolver document, the holes of every chain and every non-factorable token.
+   * one custom-property name, the tokens that throw when resolved in a mode, for a reference or for the value it makes,
+   * and, for a collection built from a resolver document, the holes of every chain and every non-factorable token.
    */
   public check(): Check {
     const incomplete: Check['incomplete'] = [];
     const unresolvable: Check['unresolvable'] = [];
+    const uncomputable: Check['uncomputable'] = [];
     const holes: Check['holes'] = [];
     const nonFactorable: NonFactorable[] = [];
     const byCssName = new Map<string, string[]>();
@@ -973,16 +990,16 @@ export class Collection {
         const token = this.getToken(path, mode);
         if (!token) continue;
         try {
-          resolveTokenValue(token, this, mode, path);
+          resolveComputed(token, this, mode, path);
         } catch (error) {
           if (error instanceof UnresolvableReferenceError) {
             unresolvable.push({ path, mode, reference: error.reference, reason: error.reason });
           } else if (error instanceof CircularReferenceError) {
             unresolvable.push({ path, mode, reference: error.reference ?? '', reason: 'circular' });
-          } else if (!(error instanceof InvalidInterpolationError)) {
-            // A non-scalar interpolated into a string resolves; it is the value that is refused.
-            throw error;
-          }
+          } else if (error instanceof InvalidTokenError || error instanceof InvalidInterpolationError) {
+            // Every reference resolves; it is the value they make that is refused.
+            uncomputable.push({ path, mode, reason: error.message });
+          } else throw error;
         }
       }
       if (!this.resolver) continue;
@@ -1000,7 +1017,7 @@ export class Collection {
       }
     }
     const sameCssName = [...byCssName].filter(([, paths]) => paths.length > 1).map(([name, paths]) => ({ name, paths }));
-    return { incomplete, holes, nonFactorable, sameCssName, unresolvable };
+    return { incomplete, holes, nonFactorable, sameCssName, unresolvable, uncomputable };
   }
 
   /**
@@ -1030,7 +1047,7 @@ export class Collection {
     const traverse = (group: TokenGroup, at: string) => {
       for (const [key, node] of Object.entries(group)) {
         // Group metadata ($description, $type, …) is not a token.
-        if (key.startsWith('$')) continue;
+        if (!isTokenName(key)) continue;
         const path = at ? `${at}.${key}` : key;
         if (node instanceof DesignToken || node instanceof ModeValues) {
           if (holdsValue(node, mode)) paths.push(path);
@@ -1063,7 +1080,7 @@ export class Collection {
     if (typeof start !== 'object' || start === null || start instanceof DesignToken || start instanceof ModeValues) return [];
     const children: Child[] = [];
     for (const [key, node] of Object.entries(start as TokenGroup)) {
-      if (key.startsWith('$') || !holdsValue(node, at)) continue;
+      if (!isTokenName(key) || !holdsValue(node, at)) continue;
       const kind = node instanceof DesignToken || node instanceof ModeValues ? 'token' : 'group';
       children.push({ key, path: group === '' ? key : `${group}.${key}`, kind });
     }
