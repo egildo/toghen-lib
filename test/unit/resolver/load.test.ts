@@ -120,7 +120,50 @@ describe('load', () => {
       }),
     );
     const resolved = new Resolver(document).resolve();
-    assert.deepEqual(Object.keys(resolved), ['$type', 'ink']);
+    assert.deepEqual(Object.keys(resolved), ['ink']);
+    assert.equal(resolved.ink.$type, 'color', 'the type of the group the fragment names is on its members');
+  });
+
+  describe('the $type above a fragment', () => {
+    const PARTS = {
+      color: { $type: 'color', brand: { ink: { $value: '#111111' }, wrong: { deep: { $value: 'not a colour' } } } },
+      size: { $type: 'dimension', md: { $value: { value: 8, unit: 'px' } }, sm: { $value: '4px' } },
+    };
+    const loaded = async (...sources: object[]) =>
+      new Resolver(
+        (
+          await load(
+            'r.json',
+            files({
+              'r.json': { version: '2025-11-01', name: 'ds', sets: { s: { sources } }, resolutionOrder: [{ $ref: '#/sets/s' }] },
+              'p.json': PARTS,
+              'whole.json': { $type: 'dimension', gap: { $value: '2px' } },
+            }),
+          )
+        ).document,
+      );
+
+    it('reaches the tokens of a group it does not name, and refuses a value of another type', async () => {
+      const r = await loaded({ $ref: 'p.json#/color/brand' });
+      assert.throws(() => r.resolveToDesignSystem(), /'not a colour' cannot be computed/);
+      assert.deepEqual(r.valueAt('ink'), {
+        colorSpace: 'srgb',
+        components: [0.06666666666666667, 0.06666666666666667, 0.06666666666666667],
+        hex: '#111111',
+      });
+    });
+
+    it('is each fragment its own, when two meet in one set, and that of a whole file too', async () => {
+      const system = (await loaded({ $ref: 'p.json#/size' }, { $ref: 'whole.json' }, { a: { $value: '4px' } })).resolveToDesignSystem();
+      assert.deepEqual(system.resolveValue('ds.sm'), { value: 4, unit: 'px' });
+      assert.deepEqual(system.resolveValue('ds.gap'), { value: 2, unit: 'px' });
+      assert.equal(system.resolveValue('ds.a'), '4px', 'a source with no type keeps none');
+    });
+
+    it('gives way to one written beside the $ref', async () => {
+      const r = await loaded({ $ref: 'p.json#/size', $type: 'string' });
+      assert.equal(r.resolve().sm.$type, 'string');
+    });
   });
 
   it('follows file references in inline items of the resolution order', async () => {
@@ -213,6 +256,34 @@ describe('load', () => {
     assert.deepEqual(origins.get('card.background'), ['design/ui/card/card.tokens.json']);
     assert.deepEqual(origins.get('surface.base'), ['design/tokens/light.tokens.json', 'design/tokens/dark.tokens.json']);
     assert.deepEqual(origins.get('space.md'), ['design/tokens/primitives.tokens.json']);
+  });
+
+  it('names the file of a $root, and none for a token inherited or written as a $ref', async () => {
+    const entry = {
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { s: { sources: [{ $ref: 'a.json' }, { $ref: 'b.json' }] } },
+      resolutionOrder: [{ $ref: '#/sets/s' }],
+    };
+    const a = { a: { $type: 'dimension', $root: { $value: { value: 1, unit: 'px' } } } };
+    const { document, origins, collisions } = await load(
+      'r.json',
+      files({ 'r.json': entry, 'a.json': a, 'b.json': { ...a, b: { $extends: '{a}' }, c: { $ref: '#/a/$root' } } }),
+    );
+    assert.deepEqual([...origins], [['a.$root', ['a.json', 'b.json']]]);
+    assert.deepEqual(
+      collisions.map(({ path }) => path),
+      ['a.$root'],
+    );
+    const system = new Resolver(document).resolveToDesignSystem();
+    for (const path of ['b.$root', 'c']) assert.deepEqual(system.resolveValue(`ds.${path}`), { value: 1, unit: 'px' });
+  });
+
+  it('leaves a $ref to a file in place of a token to be refused, and reads no such file', async () => {
+    const fs = files({ 'r.json': { ds: { x: { $ref: 'a.json#/a' } } }, 'a.json': {} });
+    const { document } = await load('r.json', { ...fs, name: 'ds' });
+    assert.deepEqual(fs.asked, ['r.json']);
+    assert.throws(() => new Resolver(document).resolve(), /"ds\.x": \$ref "a\.json#\/a" cannot name/);
   });
 
   it('leaves same-document references for the resolver', async () => {
@@ -432,6 +503,26 @@ describe('load refuses, naming the reference and the file', () => {
     await refused('p.json#color', /a pointer starts with "#\/"/);
     await refused('shared.resolver.json#/sets/constructor', /has no set "constructor"/);
     await refused('p.json#/constructor', /points to no group of tokens/);
+  });
+
+  it('a resolver document with no resolutionOrder, by the keys it does not know', async () => {
+    const { resolutionOrder, ...rest } = resolver({ a: { $value: 1 } });
+    const refused = (entry: string, all: Record<string, unknown>, message: RegExp) =>
+      assert.rejects(load(entry, files(all)), { name: 'ResolverValidationError', message });
+    await refused('r.json', { 'r.json': { ...rest, resolutionorder: resolutionOrder } }, /"r\.json".*"resolutionOrder".*"resolutionorder"/);
+    await refused('r.json', { 'r.json': rest }, /"r\.json".*"resolutionOrder"/);
+    await refused('r.json', { 'r.json': { version: '2025.10', set: rest.sets } }, /"set": is it misspelt/);
+    // By what it holds, with no version either; and the file a reference names, as the entry.
+    await refused('r.json', { 'r.json': { sets: rest.sets } }, /"resolutionOrder"/);
+    await refused('r.json', { 'r.json': { modifiers: { theme: { contexts: { light: [], dark: [] } } } } }, /"resolutionOrder"/);
+    await refused('r.json', { 'r.json': resolver({ $ref: 'p.json#/sets/s' }), 'p.json': rest }, /"p\.json".*"resolutionOrder"/);
+  });
+
+  it('no token file for a group called sets, modifiers or version', async () => {
+    const token = { $type: 'dimension', $value: { value: 4, unit: 'px' } };
+    const all = { 'ds/r.json': { sets: { base: { sources: token } }, modifiers: { x: { contexts: { gap: token } } }, version: token } };
+    const system = new Resolver((await load('ds/r.json', files(all))).document).resolveToDesignSystem();
+    assert.deepEqual(system.getCollection('ds')!.getAllPaths(), ['sets.base.sources', 'modifiers.x.contexts.gap', 'version']);
   });
 
   it('a URI', async () => {

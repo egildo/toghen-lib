@@ -157,7 +157,7 @@ export type ResolutionOrderItem = ReferenceObject | InlineSet | InlineModifier;
  * Only `version` and `resolutionOrder` are required; all other top-level
  * properties are optional.
  *
- * The `version` value MUST be `"2025-11-01"`.
+ * The `version` value is `"2025-11-01"`, as the standard's text has it, or `"2025.10"`, as its schema does.
  *
  * A source may name a file (`./foundation.tokens.json`) or a set of another
  * resolver document (`./shared.resolver.json#/sets/base`); `load()` resolves
@@ -189,7 +189,7 @@ export type ResolutionOrderItem = ReferenceObject | InlineSet | InlineModifier;
  */
 export interface ResolverDocument {
   /**
-   * Version identifier. MUST be `"2025-11-01"`.
+   * Version identifier: `"2025-11-01"` or `"2025.10"`.
    */
   version: string;
   /** Short human-readable name for this document. */

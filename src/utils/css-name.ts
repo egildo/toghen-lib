@@ -29,7 +29,8 @@ const escapeIdentifier = (name: string): string => name.replace(/[^\w\u0080-\uff
  * {@link cssIdentifier} and joined by `-`: `ds.button.backgroundColor` is
  * `--button-background-color`. What an identifier cannot hold is escaped, as
  * {@link cssLinkName} escapes it: `ds.size.1/2` is `--size-1\/2`. A name that is
- * already an identifier is unchanged. Two paths can still give one name
+ * already an identifier is unchanged. A group's `$root` has the group's name:
+ * `ds.color.brand.$root` is `--color-brand`. Two paths can still give one name
  * (`a.b` and `a-b`); `Collection.check()` reports them.
  *
  * It lives in the core because two adapters must agree on it: the CSS adapter
@@ -40,7 +41,14 @@ const escapeIdentifier = (name: string): string => name.replace(/[^\w\u0080-\uff
  * @returns The property name, `--` included
  */
 export function cssPropertyName(lookupPath: string): string {
-  return `--${escapeIdentifier(lookupPath.split('.').slice(1).map(cssIdentifier).join('-'))}`;
+  return `--${escapeIdentifier(
+    lookupPath
+      .split('.')
+      .slice(1)
+      .filter((name) => name !== '$root')
+      .map(cssIdentifier)
+      .join('-'),
+  )}`;
 }
 
 /**

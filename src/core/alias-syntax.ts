@@ -188,29 +188,46 @@ export function extractReferencePaths(value: unknown): string[] {
 }
 
 /**
+ * Whether a key names a token or a group, rather than an attribute: any name that does not start with `$`, and
+ * `$root`, the token a group holds for itself (the format calls it a root token).
+ *
+ * @internal
+ */
+export const isTokenName = (key: string): boolean => key === '$root' || !key.startsWith('$');
+
+/**
+ * Whether the segment at `i` is one a path can have there: `$root` only ends a path, after the group it belongs to.
+ *
+ * @internal
+ */
+export const isNameAt = (segments: string[], i: number): boolean =>
+  segments[i] === '$root' ? i > 0 && i === segments.length - 1 : !segments[i].startsWith('$');
+
+/**
  * Splits a reference path into segments, rejecting shapes that can never name
  * a token.
  *
  * Catching these here turns a baffling "no token at that path" into a precise
  * "that path is malformed". Rejected: empty segments (`{a..b}`, `{.}`) and
  * segments beginning with `$`, which `Collection.setToken()` refuses and the
- * W3C format reserves (§5.1.1).
+ * W3C format reserves (§5.1.1), but for a `$root` that ends the path:
+ * `{color.brand.$root}` is the token the group `color.brand` holds for itself.
  *
  * Whitespace is *not* trimmed — a space is a legal character inside a name.
  *
  * @param path - The inner text of a reference, without braces
  * @returns The path segments
  *
- * @throws {Error} When the path contains an empty or `$`-prefixed segment
+ * @throws {Error} When the path contains an empty or `$`-prefixed segment, a final `$root` aside
  */
 export function parseReferencePath(path: string): string[] {
   const segments = path.split('.');
 
-  for (const segment of segments) {
+  for (const [i, segment] of segments.entries()) {
     if (segment === '') {
       throw new Error(`empty path segment in "${path}"`);
     }
-    if (segment.startsWith('$')) {
+    if (!isNameAt(segments, i)) {
       throw new Error(`path segment "${segment}" starts with "$", which is reserved`);
     }
   }

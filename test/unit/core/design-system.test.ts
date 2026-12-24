@@ -247,3 +247,34 @@ describe('Resolver: the read gate through valueAt, and contextsOf as written', (
     assert.deepEqual(steps.dark, { value: 'color-mix(in srgb, {shadow.ink} 50%, transparent)' });
   });
 });
+
+describe('a context named default that is not the default one', () => {
+  const px = (value: number) => ({ value, unit: 'px' });
+  const system = (contexts: Record<string, object[]>) =>
+    new Resolver({
+      version: '2025-11-01',
+      name: 'ds',
+      sets: { base: { sources: [{ a: { $type: 'dimension', x: { $value: px(9) }, y: { $value: px(1) }, z: { $value: px(2) } } }] } },
+      modifiers: { contrast: { default: 'high', contexts } },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/contrast' }],
+    }).resolveContextsToDesignSystem();
+  const x = (value: unknown) => [{ a: { x: { $value: value } } }];
+
+  it('is what the word names, and a mode left out is the default one', () => {
+    const ds = system({ default: x('{a.z}'), high: x('{a.y}') });
+    for (const [mode, value, to] of [
+      [undefined, 1, 'ds.a.y'],
+      ['high', 1, 'ds.a.y'],
+      ['default', 2, 'ds.a.z'],
+      ['contrast=default', 2, 'ds.a.z'],
+    ] as const) {
+      assert.deepEqual(ds.resolveValue('ds.a.x', mode), px(value), `value, ${mode}`);
+      assert.deepEqual(ds.resolveToken('ds.a.x', mode)!.$value, px(value), `token, ${mode}`);
+      assert.equal(ds.referencesOf('ds.a.x', mode)[0].to, to, `reference, ${mode}`);
+    }
+  });
+
+  it('leaves the word the default mode where no mode has the name', () => {
+    assert.deepEqual(system({ low: x(px(3)), high: x(px(4)) }).resolveValue('ds.a.x', 'default'), px(4));
+  });
+});

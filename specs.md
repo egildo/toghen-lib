@@ -30,7 +30,7 @@ asks them, one command each.
 | **refs** | What a token or a raw value refers to, member by member, and a raw string's text with its escapes removed; which modifiers a token depends on, directly and through references | `DesignSystem.referencesOf`, `referencesIn`, `holdsReference`, `referenceTarget`, `parseReferencePath`, `literalText`, `Resolver.dependsOn` |
 | **parts** | The parts a path passes through, its component, its twins and rest; the part a group is; the vocabulary in force; a component's axes in precedence order | `Collection.partsOf`, `partAt`, `vocabularyAt`, `axesOf` |
 | **applies** | Under a selection of part values, which token supplies each key of a component | `Collection.applies` |
-| **check** | The holes, the non-factorable tokens, the tokens incomplete in some mode, the tokens with one CSS name and the tokens whose references do not resolve in some mode, in one call; two sources of one set or context giving one token a value | `Collection.check`, `load` (its collisions) |
+| **check** | The holes, the non-factorable tokens, the tokens incomplete in some mode, the tokens with one CSS name, and the tokens whose references do not resolve or whose value cannot be computed in some mode, in one call; two sources of one set or context giving one token a value | `Collection.check`, `load` (its collisions) |
 | **css** | The names two adapters share: a token's custom property, a chain link's, a context's spelling, the two contexts a `light-dark()` modifier pairs | `cssPropertyName`, `DesignSystem.cssPropertyNameOf`, `cssIdentifier`, `cssLinkName`, `getContextSelector`, `getLightDark` |
 
 A consumer that needs something else asks for it to be added here, once a second consumer asks it too; until then
@@ -122,7 +122,7 @@ A named container for tokens organized by dot-notation paths. Supports:
 - `vocabularyAt`, `partsOf`, `partAt`, `axesOf`, `applies`: the component model ([Worlds and parts](#worlds-and-parts))
 - `setModeContexts()` / `modeNamed()` / `resolver`: what a collection built from a resolver keeps of it (see the [reference](./reference.md#collection))
 - `getModes()` / `getDefaultMode()`
-- `check()`: the incomplete tokens, the tokens with one CSS name, the tokens whose references do not resolve in a mode, and for a collection a resolver built the holes and the non-factorable tokens
+- `check()`: the incomplete tokens, the tokens with one CSS name, the tokens whose references do not resolve or whose value cannot be computed in a mode, and for a collection a resolver built the holes and the non-factorable tokens
 
 `getToken()` returns a token or `null`. A group path yields `null`. An undeclared mode throws `InvalidModeError` rather than falling back.
 
@@ -244,7 +244,7 @@ The W3C format requires tools to report unresolvable and circular references
 | No node at the path | `UnresolvableReferenceError` | `not-found` |
 | Path names a group, not a token (§7.1.1) | `UnresolvableReferenceError` | `group` |
 | Target carries no `$value` | `UnresolvableReferenceError` | `no-value` |
-| Path shape can never name a token (`{a..b}`, `{$x}`) | `UnresolvableReferenceError` | `malformed` |
+| Path shape can never name a token (`{a..b}`, `{$x}`, a `$root` that does not end the path) | `UnresolvableReferenceError` | `malformed` |
 | A JSON Pointer `$ref` as a value or a member (§7.1.2), not supported yet | `UnresolvableReferenceError` | `unsupported` |
 | Reference chain loops | `CircularReferenceError` | — |
 | Non-scalar, or a colour that cannot be written, interpolated into a string | `InvalidInterpolationError` | — |
@@ -262,7 +262,8 @@ The format also requires a tool to validate reference targets, and to resolve a
 value only when it is needed (§7). So nothing refuses a document for a broken
 reference, and a tool can still use the rest; `Collection.check()` resolves every
 token in every mode and lists each one that throws one of the two reference
-errors, in `unresolvable`, cycles included. Its cost grows with tokens times modes.
+errors, in `unresolvable`, cycles included, and each one whose references resolve to a value that is refused, in
+`uncomputable`. Its cost grows with tokens times modes.
 
 ### Partial-string interpolation — a Toghen extension
 
@@ -350,7 +351,7 @@ A per-mode value is held as a map beside the token, not inside its `$value`, so 
   named by its contexts too, through `modeNamed()`. A fallback to another mode's value would let `toghen(path, dark)` return the light value against a single-context system.
 - `Collection` construction rejects an empty or duplicated mode list.
 - `getAllPaths(mode)` lists only paths that have a value in that mode.
-- `getDefaultMode()` is the single source of truth for the `'default'` sentinel.
+- `getDefaultMode()` says which mode an omitted `mode` is, and which `'default'` is where no mode has that name.
   `DesignSystem` reads it rather than `getModes()[0]`, which differ in the product build.
 - `check().incomplete` reports tokens missing from some declared mode: legal, but usually an oversight, and otherwise invisible until that mode is resolved.
 
@@ -358,7 +359,7 @@ A per-mode value is held as a map beside the token, not inside its `$value`, so 
 
 ## W3C Resolver Module
 
-Implements the [W3C Design Tokens Resolver specification](https://www.w3.org/community/reports/design-tokens/CG-FINAL-resolver-20251028/) (`version: "2025-11-01"`).
+Implements the [W3C Design Tokens Resolver specification](https://www.w3.org/community/reports/design-tokens/CG-FINAL-resolver-20251028/) (`version: "2025-11-01"`, or `"2025.10"`, as its schema has it).
 
 The Resolver handles multi-mode and multi-theme workflows. It reads a `.resolver.json` document declaring **sets** (static token layers) and **modifiers** (conditional layers with named contexts), then collapses everything into a single merged token structure.
 
@@ -391,7 +392,7 @@ The Resolver handles multi-mode and multi-theme workflows. It reads a `.resolver
 
 | Field | Required | Description |
 |---|---|---|
-| `version` | ✅ | Must be `"2025-11-01"` |
+| `version` | ✅ | `"2025-11-01"` or `"2025.10"` |
 | `resolutionOrder` | ✅ | Ordered merge list: later items override earlier ones |
 | `sets` | — | Named static token layers with a `sources` array |
 | `modifiers` | — | Named conditional layers; each context key is a list of sources |
@@ -439,10 +440,34 @@ A system is themed by reading the same document with another map. The map is the
 
 ### Resolution Stages
 
-1. **Document validation** *(at construction)*: checks `version`, inline item `name`/`type`, that every set has a `sources` array and every modifier a `contexts` object of such arrays (the standard's two MUSTs, asked also of a set or modifier nothing names or whose `$ref` overrides it, since a misspelt key otherwise gives a system with tokens missing and no error), modifier context counts (0 or 1 context → error), `default` validity, and that no name occurs twice in `resolutionOrder`. A name counts whether the item is inline or a `$ref`, and a set counts as a modifier does. The standard's rule is written for inline items; it is applied to references too, since a modifier listed twice would give a chain the same link twice and a generated token the same name twice.
+1. **Document validation** *(at construction)*: checks `version`, inline item `name`/`type`, that every set has a `sources` array and every modifier a `contexts` object of such arrays (the standard's two MUSTs, asked also of a set or modifier nothing names or whose `$ref` overrides it, since a misspelt key otherwise gives a system with tokens missing and no error), modifier context counts (0 or 1 context → error), `default` validity, that no two modifiers, and no two contexts of one modifier, have names that differ only in case (an input is matched regardless of case, so the second could never be asked for), that no name in a token tree holds a dot, that a `$root` is a token of a group, and that no name occurs twice in `resolutionOrder`. A name counts whether the item is inline or a `$ref`, and a set counts as a modifier does. The standard's rule is written for inline items; it is applied to references too, since a modifier listed twice would give a chain the same link twice and a generated token the same name twice.
 2. **Input validation** *(at `resolve()`)*: normalizes all keys and values to lowercase (case-insensitive per spec), verifies all non-default modifiers have a selection, rejects unknown keys and invalid context values.
-3. **Ordering & merging**: iterates `resolutionOrder`; selects the active context for each modifier, then deep-merges all token sources. Later items always win on conflict, **per path**: a token is a plain object, so it merges like a group rather than being replaced (see [what the resolver does with a token](./decisions.md#what-the-resolver-does-with-a-token-tested-in-the-spike)). A node that is then both a token and a group with a token in it, which DTCG forbids (§5.2), is an `InvalidTokenError` in every build; a key beside a `$value` that holds no token (`comment`) is let be.
-4. **Alias resolution**: `Resolver` delegates it to `DesignSystem` when `resolveToDesignSystem()` is called.
+3. **Ordering & merging**: iterates `resolutionOrder`; selects the active context for each modifier, then deep-merges all token sources. Later items always win on conflict, **per path and per property**: a token given twice keeps the `$description` of the first where the second states none, and a `$value` is replaced whole, a composite's too, so a context that changes a shadow's blur writes the shadow. Only `$extensions` merge, key by key. The `$type` at the root of a source is first handed to the groups and tokens of that source. A node that is then both a token and a group with a token in it, which DTCG forbids (§5.2), is an `InvalidTokenError` in every build; a key beside a `$value` that holds no token (`comment`) is let be.
+4. **Inheritance**: `$extends`, and a `$ref` in place of a token or a group, are read over the merged document ([below](#inheritance)). A document with none skips it.
+5. **Alias resolution**: `Resolver` delegates it to `DesignSystem` when `resolveToDesignSystem()` is called.
+
+### Inheritance
+
+A group may take the tokens of another, `"$extends": "{button}"`, and a `{ "$ref": "#/color/brand" }` may stand in place of a token or of a group (W3C §6.4, §7.1.2). `src/resolver/extends.ts` reads both.
+
+- **After the order, never source by source.** The Resolver module merges the sources first, and the result behaves as one source. So a group may extend one that another set gives, and a context that changes `button.gap` changes what `button-small` inherits of it.
+- **An inherited token is a whole reference to the one it comes from.** Its value, the modifiers it depends on and the errors it gives are then those of any reference, in the builds, the chains and the adapters, and no answer needs a rule for it. It carries the `$type`, `$description`, `$deprecated` and `$extensions` its source has with every modifier at its default.
+- **What the group writes wins, token by token.** A token of its own replaces the inherited one whole, and takes only its type, when it states none. A value given in one context wins there, and the inherited one stands elsewhere. A local token stands where a group would come, and the reverse. Of two groups that give one token, the nearer wins: a `hover` that extends `{danger.rest}` in a `danger` that extends `{button}` takes `danger.rest.bg` before `button.hover.bg`.
+- **One layer under the document.** The inherited tokens are the lowest set for the chains, and lie under the merged document for the builds. The property test compares the two over documents with inheritance.
+- **`$ref` for a group is `$extends`.** For a token, it is a whole reference, in the place where it is written, so a context may give another. It replaces the `$value` an earlier source gives, in the same set or context too.
+
+Refused by name, at the first question asked of the document: groups that extend each other, a group that extends itself or one that holds it, a target that is not there, a `$extends` that names a token, a pointer into a `$value`, a `$extends` beside a `$ref`, and an inherited name that is a token in some contexts and a group in others.
+
+Limits:
+
+- **A group extends the same group in every context.** `$extends` is written in a set, or alike in every context of one modifier. Otherwise the tokens a group has, and not only their values, would depend on the context.
+- **A `$ref` cannot name a token its own group gives away.** In `base`, a `$ref` to `#/theme/bg` is refused as a circle
+  where `theme` extends `base` and has its `bg` from it. The reference `{theme.bg}` is not.
+- **A `$ref` inside a `$value` is not read**, and neither is one that names another file in place of a token.
+- **A type the heir states for its group is for the tokens it writes itself.** An inherited token keeps the type of the
+  one it comes from, and nothing says that the two differ. A type at the root of a source counts as one the heir
+  states, since it is handed to the groups of the source.
+- **An inherited token has no entry in `load`'s `origins`.** It is written in no file.
 
 ### Resolver Public Accessors
 
@@ -544,9 +569,9 @@ Some tokens the unit cannot represent. These are **reported as non-factorable, n
 
 One case is non-factorable:
 
-- **A partial composite.** A context overrides only part of a composite `$value`: `{unit}` after `{value, unit}`, a shadow's `blur` alone. Detected with no knowledge of the type: a `$value` that is a plain object and is merged onto a plain-object `$value` beneath it, in some cell, giving a result different from the incoming object alone.
+- **`$extensions` given in part.** A context gives some keys of a token's `$extensions`, which the resolver merges onto those beneath, in some cell, with a result different from the incoming object alone.
 
-A token is reported **only** for this. A `$value` that changes shape across contexts, a literal in one and an alias in another, is not reported and is factorable: the alias replaces the object whole, and the chain reproduces the resolver.
+A token is reported **only** for this. A `$value` is replaced whole by each context that gives one, so it always factors, a composite and a change of shape included.
 
 A partial is reported **only when the resolver would ever output it**: some way through the contexts, choosing one context per modifier and falling through where none defines the property, reaches the end of `resolutionOrder` with the merged result. A partial that a later modifier hides in every one of its contexts never shows, `valueAt` agrees with `resolve()` everywhere, and the token is factorable: it is not reported, and its chain stops at the later modifier.
 
@@ -639,7 +664,8 @@ Synthetic, in the W3C structured shapes. The document's resolved values below we
     "shadow": { "card": { "$type": "shadow", "$value": {
       "offsetX": { "value": 0, "unit": "px" }, "offsetY": { "value": 2, "unit": "px" },
       "blur": { "value": 4, "unit": "px" }, "spread": { "value": 0, "unit": "px" },
-      "color": { "colorSpace": "srgb", "components": [0, 0, 0] } } } }
+      "color": { "colorSpace": "srgb", "components": [0, 0, 0] } },
+      "$extensions": { "org.example": { "elevation": 2, "layer": "card" } } } }
   }] } },
   "modifiers": {
     "scheme": { "default": "light", "contexts": { "light": [{}], "dark": [
@@ -649,7 +675,7 @@ Synthetic, in the W3C structured shapes. The document's resolved values below we
     "density": { "default": "regular", "contexts": { "regular": [{}], "compact": [{
       "space": { "gap": { "$value": { "value": 12, "unit": "px" } } },
       "font": { "body": { "$value": ["Inter Tight", "sans-serif"] } },
-      "shadow": { "card": { "$value": { "blur": { "value": 2, "unit": "px" } } } } }] } }
+      "shadow": { "card": { "$extensions": { "org.example": { "elevation": 1 } } } } }] } }
   },
   "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/scheme" },
     { "$ref": "#/modifiers/tone" }, { "$ref": "#/modifiers/density" }]
@@ -665,15 +691,15 @@ All four points of `scheme` × `tone` agree with `resolve()`: `light`/`neutral` 
 
 `space.gap` (`{value, unit}`, replaced whole by `compact`) and `font.body` (an array, replaced whole) each have one link, home modifier `density`, and generate nothing: `regular` carries the base `{ value: 16, unit: 'px' }` and `['Inter', 'sans-serif']`, `compact` carries `{ value: 12, unit: 'px' }` and `['Inter Tight', 'sans-serif']`.
 
-`shadow.card` is **non-factorable**: `compact` gives only `blur`, which the resolver merges into the base's other members (`blur` 2, the rest unchanged, checked). It is reported and left early-bound:
+The `$extensions` of `shadow.card` are **non-factorable**: `compact` gives only `elevation`, which the resolver merges into the base's (`elevation` 1, `layer` unchanged, checked). They are reported and left early-bound; its `$value` has a chain as any other:
 
 ```json
 {
   "path": "shadow.card",
-  "property": "$value",
+  "property": "$extensions",
   "reason": "partial-composite",
   "involved": [{ "entry": "base" }, { "entry": "density", "context": "compact" }],
-  "detail": "$value of \"shadow.card\" is overridden in part: an object merged onto the object beneath it differs from the incoming object alone."
+  "detail": "$extensions of \"shadow.card\" is overridden in part: an object merged onto the object beneath it differs from the incoming object alone."
 }
 ```
 
@@ -1033,26 +1059,21 @@ Completed items are in [decisions.md](./decisions.md#completed).
 
 ### Known limitations
 
-- **`$root` is unrepresentable.** W3C §6.2 reserves `$root` as a group's own
-  token, but `Collection.setToken()` rejects any `$`-prefixed segment, so
-  `{color.brand.$root}` has no target. Toghen does not claim §6.2 conformance.
-- **Some forms of the format are passed over without an error.** The builds leave out a `$root` token, a group's
-  `$extends`, and a `$ref` that stands in place of a token or a group. `check()` does not list them.
-- **A `$type` at the root of a tree reaches no token.** The type a token inherits is its nearest group's, and the
-  root is not read as one. A source that takes a group by its fragment (`color.tokens.json#/color`) puts that
-  group's own `$type` at the root, so its tokens lose the type.
-- **A dot in a name is not kept apart from the dot of a path.** A token `1.5` in the group `space` is built as
-  `space.1.5` and resolves there, but `valueAt()` does not find it, and `contextsOf()` and `dependsOn()` answer as
-  if nothing defined it. A collection whose name holds a dot, from the document's `name`, cannot be named in a lookup
-  path; `collectionName` gives it another.
-- **Two contexts whose names differ only in case are one.** Input is matched regardless of case, so the first is
-  always the one chosen, and the build of every combination refuses the document for a duplicate mode.
-- **A context named `default`.** `resolveValue(path, 'default')` reads the default mode, whatever context that is.
-  Name the context by its modifier: `contrast=default`.
+- **A `$ref` inside a `$value` is not read.** It is stored as written and refused when it is read, with
+  `UnresolvableReferenceError` and the reason `unsupported`. A `$ref` in place of a token names a token of the
+  document, never another file.
+- **`$extends` cannot change with the context**, and a group that states another type than the one it extends is not
+  reported. See [Inheritance](#inheritance).
+- **A type handed down from the root of a source counts as one written there.** It beats the type an earlier source
+  gave the same group or token.
+- **A misspelt resolver document is recognised by what it holds**: a version of the format, a set with `sources`, a
+  modifier with lists of them. One with none of these is read as tokens.
 - **The root font size is 16px.** A `rem` mixed with an absolute unit is stored in `rem` at that size, so
   `calc(1rem + 2px)` at a root of 20 is 22.5px where a browser draws 22.
 - **Colours not computed.** Relative colour syntax (`hsl(from …)`), `calc()` inside a channel, a `color-mix()`
   without `in <space>`, and a mix of more than two colours are refused.
+- **An alpha of `none` is 0 in a mix.** `color-mix()` reads a colour written `/ none` as transparent, where CSS takes
+  the other colour's alpha.
 - **Three `color-mix()` cases differ from Chromium.** A hue written `none` in another space than the mix's becomes 0,
   where CSS carries it over as missing. `longer hue` between two equal hues, or a grey and a colour, takes no turn,
   where CSS goes the whole way round. In `hsl` and `hwb`, Chromium takes a hue from the rounding noise of a grey
@@ -1063,5 +1084,5 @@ Completed items are in [decisions.md](./decisions.md#completed).
   handler and are stored as written. No unit beyond the types' own is read: `in`, `cm`, `Q`, `pc` are refused.
 
 ### Future
-- [ ] JSON Pointer `$ref` references (§7.1.2) and `$extends` (§6.4). Until then a `$ref` in a `$value` is stored as written and refused when it is read, with `UnresolvableReferenceError` and the reason `unsupported`; the other places are under *Known limitations*.
+- [ ] JSON Pointer `$ref` references inside a `$value` (§7.1.2). What happens to one today is under *Known limitations*.
 - [ ] Schema versioning / migration utilities

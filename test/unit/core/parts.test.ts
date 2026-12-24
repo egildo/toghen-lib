@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Collection } from '../../../src/core/collection.js';
+import { DesignToken } from '../../../src/core/design-token.js';
 import { Resolver } from '../../../src/resolver/resolver.js';
 import type { ResolverDocument } from '../../../src/resolver/types.js';
 
@@ -212,6 +213,17 @@ describe('Collection.partsOf', () => {
     // 'hover' is a second axis at card: two axes claim one key there
     assert.throws(() => d.partsOf('ui.card.hover.padding'), /'hover'.*'state'.*'density'.*'ui\.card'/);
     assert.equal(d.partsOf('ui.button.hover.padding').parts[0].axis, 'state');
+  });
+
+  it('reads a $root as the token it is: its twin is the $root of the group, and it supplies that key', () => {
+    const d = collectionWithVocabulary();
+    for (const path of ['ui.button.$root', 'ui.button.primary.$root']) d.setToken(path, new DesignToken(path, 'x'));
+    const of = d.partsOf('ui.button.primary.$root');
+    assert.equal(of.parts[0].twin, 'ui.button.$root');
+    assert.equal(of.parts[0].twinExists, true);
+    assert.deepEqual([of.rest, of.component], ['ui.button.$root', 'ui.button']);
+    assert.deepEqual(d.applies('ui.button', { variant: 'primary' }), { $root: 'ui.button.primary.$root' });
+    assert.deepEqual(d.applies('ui.button', {}), { $root: 'ui.button.$root' });
   });
 
   it('refuses two parts of one axis on a path, naming path, axis and keys', () => {

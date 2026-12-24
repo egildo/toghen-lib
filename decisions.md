@@ -944,3 +944,66 @@ Two more are refused when they are read, not when they load:
 - [x] Every W3C colour space, through `colorSpaces`, with `'none'` as a component
 - [x] Every value stored as its computed value: any CSS colour and `color-mix()`, `calc()` and its kin, `fontWeight` keywords, a `border` type, every composite member; a value written with a reference computed once it resolves
 - [x] A literal brace written doubled, and `literalText()`
+
+## Ruled: what lib reads and what it refuses (24 December 2026)
+
+**Status:** built, not released.
+
+**Where it comes from.** The rulings on questions 1 to 8 and 30 of house's `.reference/plans/workspace/plan-2026-12-23-rulings.md`: 1a, 2a, 3c, 4a, 5a, 6a, 7a, 8a, 30a, 30b. They close what the entry of 23 December 2026 left for a ruling. In one sentence: what lib can read works, what it cannot is refused by name, and a value is one thing.
+
+**The rulings:**
+
+- **1a. A dot in a collection's name is a hyphen.** `Kit 2.0` is `Kit 2-0` in lookup paths and messages. `Resolver.name` stays as written.
+- **2a. A dot in a token's or group's name is refused**, when the `Resolver` is made, with the name to write instead.
+- **3c. `$extends`, `$root` and a `$ref` in place of a token or a group are read.** An inherited token is a whole reference to the one it comes from. It is read over the merged document, so it follows its source in every context. The design is in the [specs](./specs.md#inheritance).
+- **4a. A resolver document with no `resolutionOrder` is refused**, with the keys that may be its misspelling. It was read as a file of tokens.
+- **5a. `'default'` is the mode of that name where there is one.** An omitted mode is the default mode.
+- **6a. The `$type` at the root of a source reaches the tokens of that source**, and one taken by a fragment keeps the type of its group.
+- **7a. `check()` lists the values it cannot compute**, in `uncomputable`.
+- **8a. A context replaces a `$value` whole.** Only `$extensions` merge, so only they can be non-factorable.
+- **30a. Names that differ only in case are refused**, for two modifiers and for two contexts of one modifier; and `"2025.10"`, which the standard's own schema asks for, is read as a version.
+- **30b. A colour whose alpha is `none` is transparent**, as CSS paints it. It was opaque.
+
+**Documents that loaded in 0.3.0 and are refused now:**
+
+| Document | Error |
+|---|---|
+| A name with a dot in a token tree, `{ "space": { "1.5": … } }`. Write `1_5`, in the references to it too | `InvalidTokenError` |
+| A `$root` at the root of a source, or one that holds tokens. It was passed over | `InvalidTokenError` |
+| Two modifiers, or two contexts of one modifier, whose names differ only in case | `ResolverValidationError` |
+| A resolver document whose `resolutionOrder` is missing or misspelt | `ResolverValidationError` |
+| A `$extends`, or a `$ref` in place of a token or a group, that names nothing, a file, a value, a group in some contexts only, or in a circle. It was passed over | `InvalidReferenceError`, `CircularReferenceError`, at the first question |
+| A context that gives a composite `$value` in part, such as a shadow's `blur` alone. Write the value whole | `InvalidTokenError`, when it is built, if the part is no value of its type |
+
+**Values that changed without an error:**
+
+- A composite given in part loses the members it does not state, where its type lets it. An optional member goes too: a colour with no `alpha`, over one with an alpha of 0.5, is opaque, and keeps no `hex` of the one beneath.
+- A token whose type stood at the root of its source has a type now, so its value is checked, and `'#fff'` is stored as a colour.
+- `resolveValue(path, 'default')` reads the context named `default` where there is one, which may not be the modifier's default.
+- Tokens that were passed over are there: a group's `$root`, and all a group inherits. `cssPropertyName()` gives a `$root` the name of its group, so it can meet another token's; `check().sameCssName` lists it.
+- A collection whose name holds a dot has another name.
+
+**Departures from the plan**, each the smaller reading:
+
+- A file with a `modifiers` group is taken for a misspelt resolver document only when a `contexts` in it holds a list. A group of tokens may be called `contexts`.
+- An inherited token does not carry a type its source has only from a group, where the group that inherits states one. The type is still found through the reference, and the tokens the group writes itself take its own.
+
+**What was measured.** 813 tests, where there were 746. Each rule has tests that failed before its code; a few new ones guard what already held. The property test compares every token of 500 documents for each of six corpora, two of them new, with `$extends`, `$root` and `$ref`. In those two, 332,108 values were asked both of `valueAt()` and of a build, with no difference; in 6,859 more the build refuses the document and nothing is compared. It found one fault while this was built: a context that gave only a `$description` to a `$root` was refused. A document of 100 groups of 60 tokens, 99 of which extend the first, is built in 72 ms, and in 36 ms with the same tokens written out, measured once on one machine. A document with no `$extends` or `$ref` in its tokens skips the step.
+
+**What was not measured.** The suites of postcss, query and figma against this build: they expect what these rulings change, and are mended after it. Whether Figma takes a variable name with `$root` in it. No document from outside this repository was read.
+
+**Limits left**, all under *Known limitations* and [Inheritance](./specs.md#inheritance) in the specs: a `$ref` inside a `$value` stays refused; `$extends` names the same group in every context; `color-mix()` reads an alpha of `none` as 0; the three `color-mix()` cases of 23 December stay as they were.
+
+## Found in review: what a group inherits (24 December 2026)
+
+**Status:** built, not released. Faults of the entry above, each with a test that failed before its repair:
+
+- Where a group extends another and a group in it extends a third, the farther one could win, in a token and in `$type`, `$description` and `$extensions`. The nearer wins.
+- A `$ref` given over the `$value` of an earlier source of the same set or context was passed over. It replaces it.
+- A `$ref` to a token of a group that extends the one it stands in was refused as a circle. It is read, but for one to a token that group only inherits.
+- A token vanished without a word where a name is a token in one context and a group in another. The document is refused by name, and so is a `$extends` beside a `$ref`, whose tokens were lost.
+- A `$ref` of one context that names nothing said that a group must extend the same group in every context. It says that it names nothing.
+- The tokens beside a `$ref` to a group had no type from the root of their source, so `4px` stayed a string.
+- A `$value` inside `$extensions` was replaced whole. It is the vendor's, and merges as it did in 0.3.0.
+
+**What was measured.** 700 random documents with none of the new forms, 39,378 answers of every query and build, against 0.3.0: no difference. 7,000 random documents with them against a second reading of the format, written apart: where both give an answer, the only differences are at a name that is a token in one context and a group in another. lib refuses more than that reading does, for the limits in the specs.

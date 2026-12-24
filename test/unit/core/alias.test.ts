@@ -695,6 +695,8 @@ describe('the reference grammar is public', () => {
     assert.strictEqual(lib.referenceTarget(BLUE), undefined);
     assert.deepStrictEqual(lib.parseReferencePath('brand colors.primary'), ['brand colors', 'primary']);
     assert.throws(() => lib.parseReferencePath('a..b'), /empty path segment/);
+    assert.deepStrictEqual(lib.parseReferencePath('color.brand.$root'), ['color', 'brand', '$root']);
+    for (const path of ['$root', 'a.$root.b', 'a.$value']) assert.throws(() => lib.parseReferencePath(path), /reserved/, path);
   });
 
   it('says whether a raw value holds a reference anywhere, a structured one included', async () => {

@@ -255,6 +255,8 @@ ds.check().unresolvable;
 //  { path: 'loop.b', mode: 'default', reference: '{loop.b}', reason: 'circular' }]
 ```
 
+`check().uncomputable` lists the tokens whose references resolve to a value their type cannot hold, with the message of the error.
+
 ## Check a reference from outside a token document
 
 A component file can hold references too. The grammar is public, so its reader does not need its own pattern:
@@ -301,7 +303,29 @@ In a test, `read` can serve files from a `Map`. In a tool with no filesystem, it
 
 `load()` accepts a fragment (`./primitives.tokens.json#/color`) to take part of a file. A resolver document can also build on another one, by naming its sets or modifiers. Write `load()`'s result to a file to give a tool that cannot read files one self-contained document. See [`load`](./reference.md#loadentry-options-promiseloadresult).
 
-If a document that loaded before 0.3.0 is refused now, see [Documents that no longer load](./reference.md#documents-that-no-longer-load).
+If a document that loaded in an older version is refused now, see [Documents that no longer load](./reference.md#documents-that-no-longer-load).
+
+## Write a group from another
+
+A group can take the tokens of another with `$extends`, and change some:
+
+```json
+{
+  "button": {
+    "$type": "dimension",
+    "gap": { "$value": { "value": 8, "unit": "px" } },
+    "height": { "$value": { "value": 40, "unit": "px" } }
+  },
+  "button-small": {
+    "$extends": "{button}",
+    "height": { "$value": { "value": 28, "unit": "px" } }
+  }
+}
+```
+
+`button-small.gap` is a reference to `button.gap`, so a context that changes the button's gap changes the small button's too. `button-small.height` is its own. Say `$extends` in a set: a group extends the same group in every context. The other forms, and the group's own token `$root`, are in the [reference](./reference.md#resolver).
+
+A context that changes a composite value writes it whole. To change the blur of a shadow in one theme, give the shadow with all its members: a `$value` replaces the one beneath it.
 
 ## Theme a system with a map
 

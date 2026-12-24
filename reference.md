@@ -10,8 +10,8 @@
 
 Every export answers a question of the core's question set ([specs.md](./specs.md#the-questions-the-core-answers)),
 is the shape of such an answer, or is the error it gives. The exports removed on 21 October 2026 are listed at the
-end, under [Removed exports](#removed-exports), each with what to ask instead. What loaded in 0.2.2 and is refused since
-0.3.0 is under [Documents that no longer load](#documents-that-no-longer-load).
+end, under [Removed exports](#removed-exports), each with what to ask instead. What loaded before and is refused since
+0.3.0 or 0.4.0 is under [Documents that no longer load](#documents-that-no-longer-load).
 
 The package also ships its running example: `@toghen/lib/example/*` names a file of the `example/` folder, for instance `import.meta.resolve('@toghen/lib/example/ds.resolver.json')`.
 
@@ -123,6 +123,9 @@ new Collection(name: string, modes?: string[])
 
 Default mode is `'default'`. Pass an array of mode names (e.g., `['light', 'dark']`) for multi-mode collections.
 
+A dot in `name` is written as a hyphen, since a dot separates the names of a lookup path: a collection named
+`Kit 2.0` is `Kit 2-0`, in `name`, in lookup paths and in messages.
+
 ### Token methods
 
 #### `setToken(path, token, mode?): void`
@@ -137,7 +140,8 @@ collection.setToken('ui.background', darkToken, 'dark');         // dark only
 ```
 
 Throws `InvalidModeError` if `mode` is not declared by the collection, and `InvalidTokenError` for a path with an
-empty segment (`''`, `a..b`), a segment starting with `$`, or one holding `{` or `}`.
+empty segment (`''`, `a..b`), a segment starting with `$`, or one holding `{` or `}`. One name with a `$` is a token's:
+`$root`, as the last segment, is the token a group holds for itself (`color.brand.$root`, W3C §6.2).
 
 Checks the value against its type and stores it in the type's structured shape.
 See [Token values](#token-values). The type is the token's own `$type`, else the
@@ -165,8 +169,7 @@ that mode.
 
 Throws `InvalidModeError` for a mode the collection does not declare, rather
 than returning another mode's value. `mode` omitted is the collection's default mode; the string `'default'` is
-not a sentinel here, as it is for `DesignSystem`, but a mode name, which a collection built with modes such as
-`light` and `dark` does not declare.
+a mode name here and nothing else, which a collection built with modes such as `light` and `dark` does not declare.
 
 ```typescript
 const token = collection.getToken('primary.blue');
@@ -518,7 +521,7 @@ const modes = collection.getModes(); // ['light', 'dark']
 
 #### `getDefaultMode(): string`
 
-The mode used when a call omits one. For a collection a resolver built, it is the mode where every modifier is at its declared default, in the product build as in the sum, wherever the build placed that combination. For a collection built by hand, it is the first declared mode. Callers resolving a `'default'` sentinel read this rather than `getModes()[0]`, which differ in the product build when a modifier declares another context before its default.
+The mode used when a call omits one. For a collection a resolver built, it is the mode where every modifier is at its declared default, in the product build as in the sum, wherever the build placed that combination. For a collection built by hand, it is the first declared mode. Callers that want the default mode read this rather than `getModes()[0]`, which differ in the product build when a modifier declares another context before its default.
 
 ```typescript
 collection.getDefaultMode(); // 'light'
@@ -553,8 +556,9 @@ hand. An adapter that needs the per-modifier questions
 
 What is wrong with the collection's tokens, in one call: the tokens with no value in some mode, the tokens
 [`cssPropertyName`](#csspropertyname) gives one custom-property name, the tokens whose references do not resolve in a
-mode, and, for a collection a resolver built, the holes of every chain and every non-factorable token. A token added by
-hand, which the resolver's document does not hold, is checked for its modes, its name and its references only.
+mode, the tokens whose value cannot be computed in a mode, and, for a collection a resolver built, the holes of every
+chain and every non-factorable token. A token added by hand, which the resolver's document does not hold, is checked
+for its modes, its name, its references and its value only.
 Where another token holds a token's generated path, it throws as [`contextsOf()`](#method-contextsof) does.
 
 `unresolvable` lists each token, once for each mode, that throws `UnresolvableReferenceError` or
@@ -562,17 +566,21 @@ Where another token holds a token's generated path, it throws as [`contextsOf()`
 and the error's `reason`, or `'circular'` for a cycle. A token that reaches the failure through another token's
 reference is listed too, with the reference that failed. In a cycle, each token on it is listed, with the reference
 that closes the cycle back to it: for `a` → `{b}` and `b` → `{a}`, `a` with `{a}` and `b` with `{b}`. A
-reference written in one context only is listed in the modes that context reaches. A non-scalar interpolated into a
-string is not listed, nor a colour that cannot be written, nor a value its type refuses once it has resolved: the
-reference resolves. Such a token throws when it is read.
+reference written in one context only is listed in the modes that context reaches.
+
+`uncomputable` lists each token, once for each mode, whose references all resolve, to a value that is refused: one the
+token's type cannot hold (a `dimension` that refers to the text `8px 12px`), a non-scalar interpolated into a string,
+or a colour that cannot be written. `reason` is the message a read of the token throws. A literal its type refuses is
+in neither list: it is refused when the collection is built.
 
 ```typescript
 collection.check();
 // { incomplete: [{ path: 'card.glow', missingModes: ['low/light', 'high/light'] }],
 //   holes: [{ path: 'card.glow', property: '$value', holes: [{ theme: 'light' }] }, …],
-//   nonFactorable: [{ path: 'card.shadow', property: '$value', reason: 'partial-composite', … }],
+//   nonFactorable: [{ path: 'card.shadow', property: '$extensions', reason: 'partial-composite', … }],
 //   sameCssName: [{ name: '--space-a-b', paths: ['space.a.b', 'space.a-b'] }],
-//   unresolvable: [{ path: 'card.border', mode: 'low/dark', reference: '{color.missing}', reason: 'not-found' }, …] }
+//   unresolvable: [{ path: 'card.border', mode: 'low/dark', reference: '{color.missing}', reason: 'not-found' }, …],
+//   uncomputable: [{ path: 'card.pad', mode: 'low/dark', reason: 'Token "ds.card.pad" (mode "low/dark"): …' }] }
 ```
 
 ```typescript
@@ -582,6 +590,7 @@ interface Check {
   nonFactorable: NonFactorable[];
   sameCssName: Array<{ name: string; paths: string[] }>; // in document order, the paths of each name too
   unresolvable: Array<{ path: string; mode: string; reference: string; reason: UnresolvableReferenceReason | 'circular' }>; // in document order, then mode order
+  uncomputable: Array<{ path: string; mode: string; reason: string }>; // in the same order
 }
 ```
 
@@ -681,7 +690,7 @@ Returns the names of all registered collections.
 
 #### `resolveValue(path, mode?): any`
 
-Resolves a token value, expanding every reference it contains, including those nested inside composite values and arrays. `mode` defaults to the string `'default'`. Every method of `DesignSystem` that takes a mode reads that sentinel as "this collection's default mode" (`getDefaultMode()`), whatever that mode is called. A collection may declare a mode named `default` too, and the two then coincide. `resolveToken()` and `referencesOf()` take the same sentinel. `Collection.getToken()` does not: omitted, its mode is the collection's default, and `'default'` is a mode name like any other, so a collection that declares no mode of that name throws `InvalidModeError` for it.
+Resolves a token value, expanding every reference it contains, including those nested inside composite values and arrays. `mode` omitted is the collection's default mode (`getDefaultMode()`), whatever that mode is called. The string `'default'` is the mode of that name where the collection has one, as a modifier with a context named `default` may give it, and the default mode where it has none. `resolveToken()` and `referencesOf()` read a mode the same way. `Collection.getToken()` does not: there `'default'` is a mode name like any other, so a collection that declares no mode of that name throws `InvalidModeError` for it.
 
 Throws on a dangling, malformed, or circular reference rather than passing the
 `{...}` text through. See [Error Classes](#error-classes).
@@ -833,18 +842,32 @@ new Resolver(document: ResolverDocument)
 
 | Field | Required | Type | Description |
 |---|---|---|---|
-| `version` | yes | `"2025-11-01"` | The one version the specification fixes |
-| `name` | — | `string` | Names the collection the resolver builds, unless `collectionName` is given. With neither, the collection is `resolved` |
+| `version` | yes | `"2025-11-01"` or `"2025.10"` | The version of the format. The standard's text gives the first, and its published schema the second; they mean the same |
+| `name` | — | `string` | Names the collection the resolver builds, unless `collectionName` is given. With neither, the collection is `resolved`. A dot in it is a hyphen in the collection's name (`Kit 2.0` is `Kit 2-0`); the `name` getter gives it as written |
 | `description` | — | `string` | Read by the `description` getter |
 | `sets` | — | `Record<string, ResolverSet>` | Named static layers; a `ResolverSet` is `{ sources: TokenSource[], description?, $extensions? }` |
 | `modifiers` | — | `Record<string, ResolverModifier>` | Named conditional layers: `{ contexts: ModifierContexts, default?, description?, $extensions? }`, where `ModifierContexts` maps a context name to its `TokenSource[]` |
-| `resolutionOrder` | yes | `ResolutionOrderItem[]` | The merge order; a later item overrides an earlier one, per path |
+| `resolutionOrder` | yes | `ResolutionOrderItem[]` | The merge order; a later item overrides an earlier one, per path. A `$value` is replaced whole; only `$extensions` merge |
 | `$defs` | — | | Ignored, as the specification requires |
 
 - A `TokenSource` is an inline token tree or a `ReferenceObject`, `{ "$ref": "…" }`.
 - A `ResolutionOrderItem` is a `ReferenceObject` naming `#/sets/<name>` or `#/modifiers/<name>`, or an `InlineSet` / `InlineModifier`, `{ name, type: 'set' | 'modifier', sources | contexts }`.
 - `Resolver` follows same-document pointers only (RFC 6901: `~1` is `/`, `~0` is `~`). A name is looked up as written, then percent-decoded, so `#/sets/my%20set` names the set `my set` and `#/sets/50%` the set `50%`. A pointer to a file is inlined first by [`load`](#loadentry-options-promiseloadresult).
 - Keys beside a `$ref` override what it names, shallowly: an object or array given there replaces the one it names whole. A modifier's `default` or `contexts` given beside its `$ref` in `resolutionOrder` is its default and its contexts in every answer: `resolve()`, `getModifiers()`, `getPermutations()`, mode names, the builds and the per-modifier queries. The set or modifier still declares its own `sources` or `contexts`. `sources` given beside a pointer to a set may name that set, which extends it: `{ "$ref": "#/sets/a", "sources": [{ "$ref": "#/sets/a" }, …] }`. `sources` and `contexts` given there may name files, which `load` follows relative to the file the `$ref` is written in.
+
+**In a token tree.** Besides groups and tokens with a `$value`, a tree may hold these forms of the format:
+
+| Form | Reads as |
+|---|---|
+| `"$type"` at the root of a source | The type of the tokens of that source which have none nearer. It does not reach another source. A source that takes a group by a fragment (`color.tokens.json#/color`) keeps that group's type, or the nearest above it |
+| `"$root"` in a group | The group's own token, `color.brand.$root` in a path and `{color.brand.$root}` in a reference. Its CSS name is the group's, `--color-brand`. `{color.brand}` still names a group, and is refused |
+| `"$extends": "{group}"` or `"#/group"` in a group | The group has the tokens of the other, but for those it gives itself. An inherited token is a whole reference to the one it comes from, with its `$type`, `$description`, `$deprecated` and `$extensions`, so it follows it in every context. A token of its own replaces the inherited one whole, and has its type when it states none. The group's attributes come across too: its own win, and `$extensions` merge |
+| `"$ref": "#/group"` in place of a group | The same as `$extends` |
+| `"$ref": "#/group/token"` in place of a token | A whole reference to that token, with the same four attributes. One written beside the `$ref` wins. A context may give another `$ref` |
+
+These are read over the document once its sources are merged, never source by source, so a group may extend one that
+another source gives. A pointer here starts at the root of the tokens, not of the document. `resolve()` returns the
+tree with the inherited tokens in it. The limits are in [specs.md](./specs.md#inheritance).
 
 A `ResolverInput` is `Record<string, string>`: a modifier name to a context name, matched regardless of case. It is what `resolve()`, `resolveToDesignSystem()`, `getModeName()` and the query methods that take an input take.
 
@@ -872,7 +895,7 @@ getDeclaredVersion(namespace = 'com.toghen'): string | undefined
 
 The version the design system declares for **itself**, if it declares one.
 
-Not the document's `version` field. §4.1.2 fixes that at `"2025-11-01"` and
+Not the document's `version` field. §4.1.2 fixes that for the format and
 reserves it for breaking changes to the format. It is identical in every
 conforming document and says nothing about the system described by it.
 
@@ -1081,11 +1104,10 @@ interface NonFactorable {
 }
 ```
 
-`partial-composite`: a plain-object `$value` (or `$extensions`, which merges the same way; `property` says which) merged onto a plain-object `$value` beneath it, in some cell, whose result differs from the incoming object alone (a `{unit}` after `{value, unit}`; a shadow's `blur` alone). It is the only reason a token is reported. Three cases follow:
+`partial-composite`: `$extensions` merged onto the `$extensions` beneath them, in some cell, with a result that differs from the incoming ones alone. It is the only reason a token is reported, and `$extensions` the only property: a `$value` is replaced whole, so a context that gives one always factors. Two cases follow:
 
 - The resolver reports it only when it would output it: some way through the contexts reaches the end of `resolutionOrder` with the merged result.
 - A partial that a later modifier replaces whole in every one of its contexts never shows. The resolver does not report it, and the token's chain stops at that modifier.
-- A shape change across contexts (a literal in one, an alias in another) is not reported and is factorable.
 
 The reasons are in [specs.md](./specs.md#report-do-not-factor).
 
@@ -1147,12 +1169,14 @@ resolver.contextsOf('button.bg').chains.$value;
 //   base: { colorSpace: 'srgb', components: [0.9, 0.9, 0.9] },
 //   holes: [],
 // }
-resolver.contextsOf('shadow.card').nonFactorable;
-// [{ path: 'shadow.card', property: '$value', reason: 'partial-composite',
+resolver.contextsOf('shadow.card').nonFactorable; // `compact` gives $extensions in part
+// [{ path: 'shadow.card', property: '$extensions', reason: 'partial-composite',
 //    involved: [{ entry: 'base' }, { entry: 'density', context: 'compact' }], detail: '…' }]
 ```
 
 For a non-factorable property `chains` omits that property and `nonFactorable` names it; the token still resolves early-bound.
+
+The chain of an inherited token has the reference to its source as its base, and a link for each modifier that gives it a value of its own. Where the source has no value in some context, the chain keeps the reference: `holes` lists that context for the source, and `valueAt()` throws there.
 
 **Throws** `PathNotFoundError`; a generated-path collision (a document that already holds a token at a generated path) as `InvalidReferenceError`; and `InvalidTokenError`, naming the token, for a `$value` its type rejects, as loading it would.
 
@@ -1292,7 +1316,7 @@ no folder form: list the files.
 | `options.name` | Token files only: the collection's name, and the wrapper's `name`. Defaults to the base name of the files' common folder. Ignored for a resolver document, which names itself |
 | `options.overrides` | `Record<string, string>`, optional: the overrides map, below. A `$ref` as written → the location to read instead |
 | `result.document` | The `ResolverDocument` with every reference to another file resolved. `JSON.stringify` of it is a bundle |
-| `result.origins` | `Map<string, string[]>`: each token path, collection-relative (`card.background`), to the files that define it, in document order. Under a map, the files actually read |
+| `result.origins` | `Map<string, string[]>`: each token path, collection-relative (`card.background`), to the files that define it, in document order. Under a map, the files actually read. An inherited token, and one written as a `$ref`, has no entry: ask for the one it comes from |
 | `result.reads` | `Array<{ ref, holder, location, overridden }>`: every reference whose resolution reads a file, in the order met. `ref` is the `$ref` as written, `holder` the document it is written in, `location` the file read, `overridden` whether the map sent it there. A same-document pointer the map leaves alone reads no file and is not listed. A set or modifier copied once has its references listed once |
 | `result.overrides` | `{ hash: string; unused: string[] }`, present only when a map was given. `hash` is FNV-1a, 64 bits, over the JSON of the map with its keys sorted, as 16 lowercase hex digits: the same map in any key order gives the same hash, and a changed value another. `unused` lists the keys no reference matched, in the map's order |
 | `result.collisions` | `Collision[]`: the token paths that two sources of one set, or of one modifier context, both give a `$value`. Empty when there are none. Below |
@@ -1312,8 +1336,11 @@ shallow overrides. What the reference names decides the rest:
 
 A copied set or modifier has its own references followed in turn, relative to
 its own file. A resolver document is recognised by its `resolutionOrder`;
-another document's `resolutionOrder` is never read. References inside token
-files are not followed.
+another document's `resolutionOrder` is never read. A file that is one but for
+it, since it states a version of the format or holds a set with `sources` or a
+modifier with lists of them, is refused rather than read as tokens. References
+inside token files are not followed: a `$ref` there names the document's own
+tokens, and one that names a file is refused by `Resolver`.
 
 **The overrides map.** `options.overrides` is the declarative form of `read`.
 Its keys are `$ref` strings as written, matched whole and exactly: the fragment
@@ -1392,7 +1419,10 @@ const { collisions } = await load('ds.resolver.json', { read });
 
 It throws `ResolverValidationError`, naming the set, or the modifier and the context, when a set has no `sources`
 array, a modifier has no `contexts` object, a context is not an array, or a source or an item of `resolutionOrder`
-is not an object or has a `$ref` that is not a string. `Resolver` refuses the same shapes on its own.
+is not an object or has a `$ref` that is not a string. `Resolver` refuses the same shapes on its own. It throws it too
+for a resolver document with no `resolutionOrder`, and names the keys such a document does not have:
+`"ds.resolver.json" is a resolver document with no "resolutionOrder" array. A resolver document has no
+"resolutionorder": is it misspelt?`
 
 A mapped reference passes every check a written one does, and `Resolver` still
 checks any same-document pointer the map produces. A cycle made through the map
@@ -1408,16 +1438,16 @@ All are named exports supporting `instanceof` checks.
 
 | Class | Thrown by | Common causes |
 |---|---|---|
-| `InvalidTokenError` | `Collection.setToken`, `Collection.setGroupAttribute`, `Collection.getGroupAttribute`, the parts methods (`vocabularyAt()`, `partsOf()`, `partAt()`, `axesOf()`, `applies()`), `normalizeTokenValue()`, `DesignSystem.resolveValue()`, `resolveToken()`, the three builds of `Resolver`, `valueAt()`, `contextsOf()` | A path segment that is empty or starts with `$`, a path that would make one node both a token and a group, a document that holds such a node once its sources are merged, or a group attribute set on a token's path; a group attribute name without `$`; a value its type rejects, on load or once it resolves; an invalid parts vocabulary, a key that is a value of two axes, or a path nesting two parts of one axis. The `DesignToken` constructor itself never throws |
+| `InvalidTokenError` | `Collection.setToken`, `Collection.setGroupAttribute`, `Collection.getGroupAttribute`, the parts methods (`vocabularyAt()`, `partsOf()`, `partAt()`, `axesOf()`, `applies()`), `normalizeTokenValue()`, `DesignSystem.resolveValue()`, `resolveToken()`, the three builds of `Resolver`, `valueAt()`, `contextsOf()`, the `Resolver` constructor | A path segment that is empty or starts with `$`, a final `$root` aside; a name with a dot in a document, or a `$root` that is a group or stands at the root of a source (the `Resolver` constructor); a path that would make one node both a token and a group, a document that holds such a node once its sources are merged, or a group attribute set on a token's path; a group attribute name without `$`; a value its type rejects, on load or once it resolves; an invalid parts vocabulary, a key that is a value of two axes, or a path nesting two parts of one axis. The `DesignToken` constructor itself never throws |
 | `PathNotFoundError` | `DesignSystem.resolveValue()`, `referencesOf()`, `cssPropertyNameOf()`, `valueAt()`, `contextsOf()`, `dependsOn()` | The path names no token; for `valueAt()`, also a token with no value under the input |
 | `UnresolvableReferenceError` | Resolution engine | A `{reference}` inside a `$value` names no token, names a group, or is malformed; or a `$value` or a member of one is a JSON Pointer `{ "$ref": … }` (W3C §7.1.2), which is not supported yet. Extends `PathNotFoundError`; carries `reference` (a `$ref`'s pointer), `tokenPath`, `collectionName`, `mode`, `reason` (`'not-found' \| 'group' \| 'no-value' \| 'malformed' \| 'unsupported'`) |
 | `InvalidInterpolationError` | Resolution engine | A non-scalar was interpolated into a string, or a colour that cannot be written, which an untyped token may hold: its space is not one lib knows, or its components are too few. Extends `InvalidTokenError`; carries `reference`, `tokenPath` |
 | `InvalidModeError` | Collection access, the `Collection` constructor | Specified mode doesn't exist; a collection declared with no modes, or with one mode twice |
 | `CollectionNotFoundError` | `DesignSystem` | A lookup path names no collection, and the system has more than one |
-| `CircularReferenceError` | Resolution engine | Token references create a cycle. From the engine, carries `reference`: the reference that closes the cycle, as written |
-| `ResolverValidationError` | `Resolver` constructor, `load()`, `getContextSelector()`, `getLightDark()` | Wrong `version`, invalid modifier structure, a set with no `sources` array, a modifier with no `contexts` object of such arrays, a source or an item of `resolutionOrder` that is not an object or whose `$ref` is not a string (`load()` throws it for these four), a name occurring twice in `resolutionOrder` (inline or by `$ref`; sets and modifiers share the namespace); a modifier's CSS spelling that is not a string, or an `atRule` that does not start with `@`; a `lightDark` that is malformed, names a non-context, sits on a modifier without exactly two contexts, or sits beside another spelling |
+| `CircularReferenceError` | Resolution engine, `Resolver` | Token references create a cycle; or a group extends itself, through others or not, or a group that holds it (`Resolver`, at the first question). From the engine, carries `reference`: the reference that closes the cycle, as written |
+| `ResolverValidationError` | `Resolver` constructor, `load()`, `getContextSelector()`, `getLightDark()` | Wrong `version`, a resolver document with no `resolutionOrder`, two modifiers or two contexts of one modifier whose names differ only in case, invalid modifier structure, a set with no `sources` array, a modifier with no `contexts` object of such arrays, a source or an item of `resolutionOrder` that is not an object or whose `$ref` is not a string (`load()` throws it for these four), a name occurring twice in `resolutionOrder` (inline or by `$ref`; sets and modifiers share the namespace); a modifier's CSS spelling that is not a string, or an `atRule` that does not start with `@`; a `lightDark` that is malformed, names a non-context, sits on a modifier without exactly two contexts, or sits beside another spelling |
 | `InvalidInputError` | `Resolver.resolve()`, `getModeName()`, `valueAt()`, the builds that take an input or a combination | Unknown modifier key, any key when the document has no modifiers, unknown context, non-string value, missing required selection |
-| `InvalidReferenceError` | `Resolver.resolve()`, the builds, `load()`, `contextsOf()`, `dependsOn()`, `valueAt()`, `Collection.check()` | Unresolvable `$ref`, a `$ref` that does not start with `#/`, pointer to `#/resolutionOrder/…`, pointer that goes on past the name of a set or modifier (`#/sets/base/sources/0`), modifier referencing modifier, a set whose sources refer back to it (the message gives the cycle); a file `load` cannot read or parse; a generated chain path that collides with a token |
+| `InvalidReferenceError` | `Resolver.resolve()`, the builds, `load()`, `contextsOf()`, `dependsOn()`, `valueAt()`, `Collection.check()` | Unresolvable `$ref`, a `$ref` that does not start with `#/`, pointer to `#/resolutionOrder/…`, pointer that goes on past the name of a set or modifier (`#/sets/base/sources/0`), modifier referencing modifier, a set whose sources refer back to it (the message gives the cycle); a `$extends`, or a `$ref` in place of a token or a group, that names nothing, a file, or what it cannot be, a `$extends` beside a `$ref`, a group that does not extend the same group in every context, or an inherited name that is a token in some contexts and a group in others; a file `load` cannot read or parse; a generated chain path that collides with a token |
 
 ---
 
@@ -1567,7 +1597,7 @@ The value of a `letterSpacing` token, a token that is only ever a letter spacing
 which are sRGB hex in CSS, and for nothing else; `transparent` carries `#00000000`. A structured colour's own `hex` is
 kept as written, and one that is not `#` and six digits, or eight as that of `transparent`, is refused (`#fff`). Any other colour string is stored
 in its own space with no `hex`: `'oklch(0.7 0.1 200)'` is `{ colorSpace: 'oklch', components: [0.7, 0.1, 200] }`,
-and `color-mix(in oklch, …)` is an `oklch` colour. A computed hue lies in [0, 360), and alpha is omitted at 1.
+and `color-mix(in oklch, …)` is an `oklch` colour. A computed hue lies in [0, 360), and alpha is omitted at 1. An alpha written `none` is 0, as CSS paints it.
 
 ---
 
@@ -1628,9 +1658,10 @@ cssPropertyName(lookupPath: string): string
 cssPropertyName('ds.surface.accent');         // '--surface-accent'
 cssPropertyName('ds.button.backgroundColor'); // '--button-background-color'
 cssPropertyName('ds.size.1/2');               // '--size-1\\/2'
+cssPropertyName('ds.color.brand.$root');      // '--color-brand'
 ```
 
-A token's CSS custom-property name, `--` included: the token path without the collection segment, each segment spelled by [`cssIdentifier`](#cssidentifier), joined by `-`. What an identifier cannot hold is escaped with a backslash, as `cssLinkName` escapes it: every character but a letter, a digit, `_`, `-` and a non-ASCII one. A name that is already an identifier is unchanged. Two paths may still give one name (`space.a.b` and `space.a-b`, `bgColor` and `bg-color`); [`check()`](#check-check) lists them in `sameCssName`. `@toghen/postcss` names properties with it by default, and the Figma adapter writes the same name as a variable's code syntax. It is a pure function of the path and checks nothing: [`DesignSystem.cssPropertyNameOf`](#csspropertynameofpath-string) gives the name by a token's path, with the one-collection shorthand, and throws for a path that names no token.
+A token's CSS custom-property name, `--` included: the token path without the collection segment, each segment spelled by [`cssIdentifier`](#cssidentifier), joined by `-`. What an identifier cannot hold is escaped with a backslash, as `cssLinkName` escapes it: every character but a letter, a digit, `_`, `-` and a non-ASCII one. A name that is already an identifier is unchanged. A `$root` is left out, so the group's own token has the group's name. Two paths may still give one name (`space.a.b` and `space.a-b`, `bgColor` and `bg-color`); [`check()`](#check-check) lists them in `sameCssName`. `@toghen/postcss` names properties with it by default, and the Figma adapter writes the same name as a variable's code syntax. It is a pure function of the path and checks nothing: [`DesignSystem.cssPropertyNameOf`](#csspropertynameofpath-string) gives the name by a token's path, with the one-collection shorthand, and throws for a path that names no token.
 
 ### `cssLinkName`
 
@@ -1758,7 +1789,7 @@ literalText('x {{ y');        // 'x { y'
 ### `parseReferencePath(path): string[]`
 
 A path's segments. Throws on an empty segment (`a..b`) or one starting with `$`,
-which the W3C format reserves. Whitespace inside a segment is kept: it is legal
+which the W3C format reserves, but for a `$root` that ends the path. Whitespace inside a segment is kept: it is legal
 in a name.
 
 ---
@@ -1845,4 +1876,6 @@ answered a question no consumer asked, or answered one the core answers another 
 ## Documents that no longer load
 
 Version 0.3.0 refuses some documents that 0.2.2 loaded. The list, and the values that changed without an error, are in
-[decisions.md](./decisions.md#fixed-what-the-review-of-december-2026-found-in-the-core-23-december-2026).
+[decisions.md](./decisions.md#fixed-what-the-review-of-december-2026-found-in-the-core-23-december-2026). Version
+0.4.0 refuses some more, and replaces a `$value` whole where it merged one: that list is in
+[decisions.md](./decisions.md#ruled-what-lib-reads-and-what-it-refuses-24-december-2026) too.

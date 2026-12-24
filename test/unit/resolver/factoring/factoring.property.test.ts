@@ -22,14 +22,21 @@ const PROPS: LeafProperty[] = ['$value', '$type', '$description', '$extensions']
  * exact: a change that skips more cells, or compares none, shows here instead of passing in silence.
  */
 const CORPORA: { name: string; opts: GenOptions; partialsPossible: boolean; cells: { compared: number; skipped: number } }[] = [
-  { name: 'all', opts: {}, partialsPossible: true, cells: { compared: 47395, skipped: 5321 } },
-  { name: 'no aliases', opts: { aliases: false }, partialsPossible: true, cells: { compared: 48863, skipped: 2927 } },
-  { name: 'no partials', opts: { partials: false }, partialsPossible: false, cells: { compared: 47012, skipped: 2050 } },
+  { name: 'all', opts: {}, partialsPossible: true, cells: { compared: 44873, skipped: 1960 } },
+  { name: 'no aliases', opts: { aliases: false }, partialsPossible: true, cells: { compared: 48481, skipped: 0 } },
+  { name: 'no partials', opts: { partials: false }, partialsPossible: false, cells: { compared: 45836, skipped: 1815 } },
   {
     name: 'no aliases, no partials',
     opts: { aliases: false, partials: false },
     partialsPossible: false,
-    cells: { compared: 48304, skipped: 0 },
+    cells: { compared: 51269, skipped: 0 },
+  },
+  { name: 'inheritance', opts: { inherits: true }, partialsPossible: true, cells: { compared: 160716, skipped: 6859 } },
+  {
+    name: 'inheritance, no aliases',
+    opts: { inherits: true, aliases: false },
+    partialsPossible: true,
+    cells: { compared: 171392, skipped: 0 },
   },
 ];
 
@@ -47,6 +54,7 @@ function rawValue(resolver: Resolver, path: string, input: Record<string, string
 function checkDocument(
   doc: Parameters<typeof generate>[0] extends number ? ReturnType<typeof generate> : never,
   where: string,
+  inherits = false,
 ): { reported: number; compared: number; skipped: number } {
   const resolver = new Resolver(doc);
   const perms = resolver.getPermutations();
@@ -54,7 +62,7 @@ function checkDocument(
   let compared = 0;
   let skipped = 0;
   for (const path of allTokenPaths(resolver)) {
-    // A chain's values come in the stored shape; a value its type rejects (a partial with nothing beneath it) is refused.
+    // A chain's values come in the stored shape; a value its type rejects is refused.
     let ctxs: ReturnType<Resolver['contextsOf']>;
     try {
       ctxs = resolver.contextsOf(path);
@@ -74,7 +82,11 @@ function checkDocument(
       const at = `${where} ${path} ${JSON.stringify(input)}`;
 
       // chains reproduce the resolver, property by property, reading links only
-      if (!flagged.has('$value')) assert.deepEqual(evalChain(resolver, ctxs.chains.$value, input), want?.$value, `${at} $value`);
+      const chained = evalChain(resolver, ctxs.chains.$value, input);
+      // An inherited token whose source has no value here: its chain keeps the reference, which then names nothing.
+      const source = !want && inherits && typeof chained === 'string' && /^\{([^{}]+)\}$/.exec(chained)?.[1];
+      if (source) assert.equal(rawValue(resolver, source, input), undefined, `${at} a hole with a source`);
+      else if (!flagged.has('$value')) assert.deepEqual(chained, want?.$value, `${at} $value`);
       if (want)
         for (const p of PROPS.slice(1) as LeafProperty[])
           if (!flagged.has(p)) assert.deepEqual(evalChain(resolver, ctxs.chains[p], input), want[p], `${at} ${p}`);
@@ -126,14 +138,14 @@ describe('factoring: seeded random documents', () => {
       let reported = 0;
       const cells = { compared: 0, skipped: 0 };
       for (let seed = 1; seed <= SEEDS; seed++) {
-        const checked = checkDocument(generate(seed, corpus.opts), `seed ${seed}`);
+        const checked = checkDocument(generate(seed, corpus.opts), `seed ${seed}`, corpus.opts.inherits);
         reported += checked.reported;
         cells.compared += checked.compared;
         cells.skipped += checked.skipped;
       }
-      // the report is not vacuous, and it is silent when no composite is partial
-      if (corpus.partialsPossible) assert.ok(reported > 0, 'the corpus never produced a partial composite');
-      else assert.equal(reported, 0, 'a document without partial composites was reported');
+      // the report is not vacuous, and it is silent when no $extensions are partial
+      if (corpus.partialsPossible) assert.ok(reported > 0, 'the corpus never gave $extensions in part');
+      else assert.equal(reported, 0, 'a document without partial $extensions was reported');
       // valueAt was compared where the corpus says, and skipped no more
       assert.deepEqual(cells, corpus.cells);
     });
