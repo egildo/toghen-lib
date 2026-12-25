@@ -10,8 +10,8 @@
 - [DesignSystem](#designsystem): values, references and names by lookup path
 - [Resolver](#resolver): the document, its forms and the builds
 - [Querying one token across contexts](#querying-one-token-across-contexts): `dependsOn()`, `contextsOf()`, `valueAt()`
-- [getContextSelector](#getcontextselectormodifier-context-contextselector--undefined) and [getLightDark](#getlightdarkmodifier-lightdark--undefined): how a context is spelled in CSS
-- [load](#loadentry-options-promiseloadresult): from files to one document
+- [getContextSelector](#getcontextselector-modifier-context-contextselector-undefined) and [getLightDark](#getlightdark-modifier-lightdark-undefined): how a context is spelled in CSS
+- [load](#load-entry-options-promise-loadresult): from files to one document
 - [Error classes](#error-classes): what throws each, and why
 - [Types](#types) and [composite value interfaces](#composite-value-interfaces): the stored shapes
 - [Utilities](#utilities): normalized forms and CSS names
@@ -118,8 +118,8 @@ new DesignToken(
 A token has no methods. It is immutable: a change is a new `DesignToken`. Its `$value` and `$extensions` are
 copied when it is made and frozen, so it shares nothing with what it was made from, and changing what it gives
 out in place throws a `TypeError`. What a token refers to is
-[`referencesOf()`](#referencesofpath-mode-tokenreference) for a stored token, and
-[`referencesIn()`](#referencesinvalue-collectionname-tokenreference) for any value.
+[`referencesOf()`](#referencesof-path-mode-tokenreference) for a stored token, and
+[`referencesIn()`](#referencesin-value-collectionname-tokenreference) for any value.
 
 ---
 
@@ -253,7 +253,7 @@ collection.getGroupAttribute('legacy', '$deprecated'); // false, as the document
 ```
 
 What a token inherits is not asked here: a token's type, its own or its group's, is
-[`resolveToken()`](#resolvetokenpath-mode-designtoken--null)`.$type`.
+[`resolveToken()`](#resolvetoken-path-mode-designtoken-null)`.$type`.
 
 ### Parts
 
@@ -361,7 +361,7 @@ The parts a token path passes through, the component they belong to, the twin al
   part either.
 - `parts` lists the parts in the order the path passes them. The vocabulary's
   order does not apply here. It decides which part wins where two match at
-  once (see [`applies()`](#appliescomponent-selection-mode-recordstring-string)).
+  once (see [`applies()`](#applies-component-selection-mode-record-string-string)).
 - Each part's `twin` is the path with that part removed: the twin along its axis. `rest` is the path with every
   part removed. See [the twin](./model.md#glossary).
 - `twinExists` and `restExists` say whether that path is a token with a value in `mode`, or, when `mode` is
@@ -512,7 +512,7 @@ collection.getAllPaths('theme=dark', 'button.selected');      // ['button.select
 
 The children of a group, in document order, each marked token or group. The root is `''`. A child token is listed
 when it has a value in `mode`; a child group when some token under it has. With no mode, a value in any mode
-counts. A token, or a path that is nothing, has no children: [`getNodeKind()`](#getnodekindpath-token--group--missing) says which.
+counts. A token, or a path that is nothing, has no children: [`getNodeKind()`](#getnodekind-path-token-group-missing) says which.
 
 ```typescript
 collection.childrenOf('button');
@@ -567,7 +567,7 @@ The `Resolver` that built the collection, set by `resolveAllToDesignSystem()`
 and `resolveContextsToDesignSystem()`; `undefined` for a collection built by
 hand or by `resolveToDesignSystem()`. An adapter that needs the per-modifier questions
 ([`dependsOn`, `contextsOf`, `valueAt`](#querying-one-token-across-contexts)), or the modifiers
-([`getModifiers`](#getmodifiersorder-modemodifier)), asks the collection for its resolver rather than taking one as an option.
+([`getModifiers`](#getmodifiers-order-modemodifier)), asks the collection for its resolver rather than taking one as an option.
 
 #### `check(): Check`
 
@@ -577,10 +577,10 @@ mode, the tokens whose value cannot be computed in a mode, and, for a collection
 chain, every non-factorable token and the groups of another type than the group they extend. A token added by hand, which the resolver's document does not hold, is checked
 for its modes, its name, its references and its value only.
 
-It throws in two cases, where [`contextsOf()`](#method-contextsof) does:
+It can throw in two cases, where [`contextsOf()`](#method-contextsof) does:
 
 - Another token holds a token's generated path (`<token>~<modifier>`, see [Querying one token across contexts](#querying-one-token-across-contexts)).
-- A value is refused only where two contexts meet, in a mode that was not built, as `resolveContextsToDesignSystem()` leaves it. The `InvalidTokenError` names the token. `resolveAllToDesignSystem()`, which builds every combination, refuses the same document. To see which contexts meet there, ask `valueAt()` under each of `getPermutations()`: it throws under those.
+- A value is refused only where two contexts meet, in a mode that was not built, as `resolveContextsToDesignSystem()` leaves it. For some such documents `check()` throws, and the `InvalidTokenError` names the token; for others it answers, and does not list the value. `resolveAllToDesignSystem()`, which builds every combination, refuses the same document. To see which contexts meet there, ask `valueAt()` under each of `getPermutations()`: it throws under those.
 
 `unresolvable` lists each token, once for each mode, that throws `UnresolvableReferenceError` or
 `CircularReferenceError` when it is resolved there: the reference that failed, exactly as written, braces included,
@@ -622,7 +622,7 @@ interface Check {
 ```
 
 Two sources of one set or context giving one token a value are reported by
-[`load`](#loadentry-options-promiseloadresult), as `result.collisions`: a collection does not know files.
+[`load`](#load-entry-options-promise-loadresult), as `result.collisions`: a collection does not know files.
 
 ---
 
@@ -881,7 +881,7 @@ Validates the document on construction. Throws `ResolverValidationError` if the 
 
 - A `TokenSource` is an inline token tree or a `ReferenceObject`, `{ "$ref": "…" }`.
 - A `ResolutionOrderItem` is a `ReferenceObject` naming `#/sets/<name>` or `#/modifiers/<name>`, or an `InlineSet` / `InlineModifier`, `{ name, type: 'set' | 'modifier', sources | contexts }`.
-- `Resolver` follows same-document pointers only (RFC 6901: `~1` is `/`, `~0` is `~`). A name is looked up as written, then percent-decoded, so `#/sets/my%20set` names the set `my set` and `#/sets/50%` the set `50%`. A pointer to a file is inlined first by [`load`](#loadentry-options-promiseloadresult).
+- `Resolver` follows same-document pointers only (RFC 6901: `~1` is `/`, `~0` is `~`). A name is looked up as written, then percent-decoded, so `#/sets/my%20set` names the set `my set` and `#/sets/50%` the set `50%`. A pointer to a file is inlined first by [`load`](#load-entry-options-promise-loadresult).
 
 **Keys beside a `$ref`** override what it names, shallowly: an object or array given there replaces the one it names whole.
 
@@ -1039,7 +1039,7 @@ The full name (`dark/compact`) keeps working. `Collection.modeNamed()` does the 
 
 ### `getModeName(input): string`
 
-The canonical mode name for a set of modifier selections: context values joined with `/` in the order the document declares its modifiers (the order of [`getModifiers()`](#getmodifiersorder-modemodifier)), so the name never depends on the input object's key order. An omitted modifier contributes its `default`. A modifier with no `default` and no selection contributes nothing: `getModeName()` leaves it out of the name, where `resolve()` would refuse it. Names are matched as `resolve()` matches them, regardless of case, and the name spells each context as the document does; an unknown modifier or context throws `InvalidInputError`, as in `resolve()`.
+The canonical mode name for a set of modifier selections: context values joined with `/` in the order the document declares its modifiers (the order of [`getModifiers()`](#getmodifiers-order-modemodifier)), so the name never depends on the input object's key order. An omitted modifier contributes its `default`. A modifier with no `default` and no selection contributes nothing: `getModeName()` leaves it out of the name, where `resolve()` would refuse it. Names are matched as `resolve()` matches them, regardless of case, and the name spells each context as the document does; an unknown modifier or context throws `InvalidInputError`, as in `resolve()`.
 
 ```typescript
 // modifiers: theme (default 'light'), density (default 'cosy')
@@ -1066,7 +1066,7 @@ resolver.getModifiers('precedence').map((m) => m.name); // ['theme', 'density', 
 ```
 
 Adapters read a context's spelling from a modifier with
-[`getContextSelector`](#getcontextselectormodifier-context-contextselector--undefined).
+[`getContextSelector`](#getcontextselector-modifier-context-contextselector-undefined).
 
 ### `getPermutations(): ResolverInput[]`
 
@@ -1286,7 +1286,7 @@ gives no spelling for that context.
 Throws `ResolverValidationError` when `selector` or `atRule` is not a string, or an `atRule` does not start
 with `@`: the fault is in the modifier's `$extensions`. `modifier` is a resolver document's
 modifier or one from `collection.resolver.getModifiers()`. A modifier with `lightDark` has no selector spelling:
-it returns `undefined` for every context (see [`getLightDark`](#getlightdarkmodifier-lightdark--undefined)).
+it returns `undefined` for every context (see [`getLightDark`](#getlightdark-modifier-lightdark-undefined)).
 
 ---
 
@@ -1569,7 +1569,7 @@ Inheritance:
 - a group that does not extend the same group in every context;
 - an inherited name that is a token in some contexts and a group in others.
 
-A file: what `load()` cannot read, parse or follow, listed under **Errors** in [its section](#loadentry-options-promiseloadresult).
+A file: what `load()` cannot read, parse or follow, listed under **Errors** in [its section](#load-entry-options-promise-loadresult).
 
 A generated chain path that collides with a token.
 
@@ -1579,7 +1579,7 @@ A generated chain path that collides with a token.
 
 ### `TokenReference`
 
-Returned by [`referencesOf()`](#referencesofpath-mode-tokenreference).
+Returned by [`referencesOf()`](#referencesof-path-mode-tokenreference).
 
 ```typescript
 interface TokenReference {
@@ -1594,7 +1594,7 @@ interface TokenReference {
 }
 ```
 
-[`referencesIn()`](#referencesinvalue-collectionname-tokenreference) returns the same shape for any value.
+[`referencesIn()`](#referencesin-value-collectionname-tokenreference) returns the same shape for any value.
 
 ---
 
@@ -1817,7 +1817,7 @@ cssPropertyName('ds.color.brand.$root');      // '--color-brand'
 
 A token's CSS custom-property name, `--` included: the token path without the collection segment, each segment spelled by [`cssIdentifier`](#cssidentifier), joined by `-`. What an identifier cannot hold is escaped with a backslash, as `cssLinkName` escapes it: every character but a letter, a digit, `_`, `-` and a non-ASCII one. A name that is already an identifier is unchanged. A `$root` is left out, so the group's own token has the group's name.
 
-Two paths may still give one name (`space.a.b` and `space.a-b`, `bgColor` and `bg-color`); [`check()`](#check-check) lists them in `sameCssName`. `@toghen/postcss` names properties with it by default, and the Figma adapter writes the same name as a variable's code syntax. It is a pure function of the path and checks nothing: [`DesignSystem.cssPropertyNameOf`](#csspropertynameofpath-string) gives the name by a token's path, with the one-collection shorthand, and throws for a path that names no token.
+Two paths may still give one name (`space.a.b` and `space.a-b`, `bgColor` and `bg-color`); [`check()`](#check-check) lists them in `sameCssName`. `@toghen/postcss` names properties with it by default, and the Figma adapter writes the same name as a variable's code syntax. It is a pure function of the path and checks nothing: [`DesignSystem.cssPropertyNameOf`](#csspropertynameof-path-string) gives the name by a token's path, with the one-collection shorthand, and throws for a path that names no token.
 
 ### `cssLinkName`
 
@@ -1898,7 +1898,7 @@ that is neither stays text, and so does `{}`.
 `contextsOf()` keep the doubled braces as written. A resolved string has them removed and is never re-scanned, so
 the `{size.sm}` it holds stays text.
 
-For a token in a `DesignSystem`, use [`referencesOf()`](#referencesofpath-mode-tokenreference). These are for a
+For a token in a `DesignSystem`, use [`referencesOf()`](#referencesof-path-mode-tokenreference). These are for a
 value that is not a stored token: a chain's step, or a file that writes references and is not a token document,
 such as a component file whose layer fields say `"{space.md}"`.
 
@@ -2007,7 +2007,7 @@ Refused:
 Other types (`number`, `duration`, `cubicBezier`, `strokeStyle`, `transition`, a system's own) are stored as
 written. A value holding a reference anywhere (`{path}` or `$ref`) is stored as written: its shape is known only
 once it resolves. It is checked and computed when it resolves, by
-[`resolveValue()`](#resolvevaluepath-mode-any), [`resolveToken()`](#resolvetokenpath-mode-designtoken--null) and
+[`resolveValue()`](#resolvevalue-path-mode-any), [`resolveToken()`](#resolvetoken-path-mode-designtoken-null) and
 [`valueAt()`](#method-valueat), in each mode, and a value its type cannot compute throws there.
 
 A reference embedded in a longer string interpolates a dimension as `'24px'`

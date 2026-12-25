@@ -5,9 +5,9 @@
 > For the API surface, see [reference.md](./reference.md).
 
 - [Purpose](#purpose), and [the nine questions the core answers](#the-questions-the-core-answers)
-- [Architecture & Philosophy](#architecture--philosophy)
+- [Architecture & Philosophy](#architecture-philosophy)
 - [Data Model](#data-model): token, collection, system
-- [Reference Resolution](#reference-resolution): [two namespaces](#two-namespaces--the-rule-to-get-right), [the grammar](#the-grammar-is-public), [failures](#failures-are-errors-not-warnings), [interpolation](#partial-string-interpolation--a-toghen-extension)
+- [Reference Resolution](#reference-resolution): [two namespaces](#two-namespaces-the-rule-to-get-right), [the grammar](#the-grammar-is-public), [failures](#failures-are-errors-not-warnings), [interpolation](#partial-string-interpolation-a-toghen-extension)
 - [Modes](#modes): [the sum and the product](#the-sum-and-the-product), [strictness](#strictness)
 - [W3C Resolver Module](#w3c-resolver-module): [external sources](#external-sources-where-the-graph-becomes-one-thing), [the overrides map](#the-overrides-map), [resolution stages](#resolution-stages), [inheritance](#inheritance)
 - [Worlds and parts](#worlds-and-parts): the component model's contract
@@ -15,7 +15,7 @@
 - [Token values](#token-values): computed values, and what is refused
 - [Type Handlers](#type-handlers), [Composite Value Interfaces](#composite-value-interfaces), [Error Classes](#error-classes)
 - [Integration Contracts](#integration-contracts): [one CSS name for two adapters](#one-css-name-for-two-adapters)
-- [Key Directories](#key-directories), [Build & Testing](#build--testing), and [known limitations](#known-limitations)
+- [Key Directories](#key-directories), [Build & Testing](#build-testing), and [known limitations](#known-limitations)
 
 ---
 
@@ -634,7 +634,7 @@ Signatures, return shapes and errors are in the [reference](./reference.md#query
   - It must agree with `resolve(input)` followed by `DesignSystem.resolveValue()` for every input and every token in every cell where the whole document's `DesignSystem` answers.
   - Where that system refuses the document because some other token is malformed, `valueAt` still answers, since it loads only the token asked. It refuses, as the system does, when that token, or one it references, is both a token and a group under the input.
   - **Built:** the property test compares `valueAt` with the DesignSystem in exactly those cells, and checks that a modifier outside `dependsOn` never changes the followed `$value`.
-- **Stored steps.** A `$value` chain's steps and its base come in the shape lib stores, as a stored token gives a literal: a `'#aa0000'` string comes as a structured colour. Each consumer would otherwise work the shape out again, and the two adapters did, each finding the type its own way. The type is the token's own, its `$type` or its group's, read in the step's own context, never one reached through a reference. A reference has no shape until it resolves, so a value holding one stays exactly as written, wherever the reference stands. A value its type rejects is an `InvalidTokenError`, as on load. The rule is in the [reference](./reference.md#type-leafproperty-step-chain); the ruling is in [decisions.md](./decisions.md#ruled-a-chains-values-come-in-their-stored-shape-21-october-2026).
+- **Stored steps.** A `$value` chain's steps and its base come in the shape lib stores, as a stored token gives a literal: a `'#aa0000'` string comes as a structured colour. Each consumer would otherwise work the shape out again, and the two adapters did, each finding the type its own way. The type is the token's own, its `$type` or its group's, read in the step's own context, never one reached through a reference. A reference has no shape until it resolves, so a value holding one stays exactly as written, wherever the reference stands. A value its type rejects is an `InvalidTokenError`, as on load. The rule is in the [reference](./reference.md#type-leafproperty-step-chain); the ruling is in [decisions.md](./decisions.md#ruled-a-chain-s-values-come-in-their-stored-shape-21-october-2026).
 
 ### A worked example
 
