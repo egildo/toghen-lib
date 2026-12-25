@@ -1063,3 +1063,16 @@ Two more are refused when they are read, not when they load:
 ## Released: 0.4.1 (25 December 2026)
 
 The entries above marked *not released* since the last release are in this version.
+
+## Three words, an error's mode, and an export nothing uses (25 December 2026)
+
+**Status:** built, not released.
+
+**Where it comes from.** Answers 11a, 15a and 17a of house's `.reference/plans/workspace/plan-2026-12-25-questions.md`.
+
+- **11a. *Chain*, *link* and *hole* are settled**, and stand in the [glossary](./model.md#glossary). *Home modifier* and *fall-through* are no terms: the reference, the specs and the comments say them in plain words. This closes the first point under *From Querying one token across contexts: open for ruling*. No public name changes: `Chain`, `ChainLink`, `links`, `holes`, `hole` and `fallThrough` stay as they are.
+- **15a. `check()` may throw on a document broken only where two contexts meet**, and names the token. It stays so, since the document is broken. For some such documents it answers and does not list the value; `resolveAllToDesignSystem()` refuses them all.
+- **17a. A value refused on load names the mode**, as one refused on read did: `Token "ds.mark" (mode "wide/loud"): …`. It is so wherever `setToken()` is given a mode, and so in the build of every combination and in that of one modifier at a time. Without a mode the message is as before. Both gates now make it in one place, `computeTokenValue()`.
+- **17a. The type `NormalizedShadow` is no longer exported.** No exported function returned it, and postcss, query, ui and figma do not import it. The shadow handler keeps it for itself.
+
+**What stays without a mode.** `contextsOf()` reads a chain, not a mode, so its error names the token alone, and so does the error `check()` throws under 15a.

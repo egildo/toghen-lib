@@ -34,7 +34,7 @@ export const LEAF_PROPERTIES: LeafProperty[] = ['$value', '$type', '$description
 export type Step = { value: unknown; base?: true } | { fallThrough: string } | { hole: true };
 
 export interface ChainLink {
-  /** The home modifier. */
+  /** The modifier whose contexts decide this link. */
   modifier: string;
   /** The token that carries this link: the token itself for the first, a generated path for the rest. */
   path: string;
@@ -46,9 +46,9 @@ export interface Chain {
   property: LeafProperty;
   /** Last-winning first. Empty when only sets define the property. */
   links: ChainLink[];
-  /** A set's value when every link falls through; `undefined` if no set defines the property. */
+  /** A set's value, read when no link gives one; `undefined` if no set defines the property. */
   base: unknown;
-  /** Combinations of the links' home modifiers in which the property has no value. Empty unless `base` is undefined. */
+  /** Combinations of contexts of the links' modifiers in which the property has no value. Empty unless `base` is undefined. */
   holes: Array<Record<string, string>>;
 }
 
@@ -221,12 +221,12 @@ export class ChainIndex {
 
   /**
    * A `$value` chain from link `from` on, in the shape lib stores, each value for the token's own type where it is
-   * read; a reference stays as written. A value past a link is read only where that link falls through, so the type is
-   * taken with every link in front of the value at its default if that falls through, else at the first context that
-   * does and gives the type the defaults give, else at the first that does. Where that type refuses the value, two
-   * others may take it, in this order: the type with each modifier that has no default at its first context, since no
-   * mode leaves one out; and the type with the links in front at their defaults, since a build of one modifier at a
-   * time never reads the value where they fall through.
+   * read; a reference stays as written. A value past a link is read only where that link gives none, so the type is
+   * taken with every link in front of the value at its default if that gives none, else at the first context that
+   * gives none and has the type the defaults give, else at the first that gives none. Where that type refuses the
+   * value, two others may take it, in this order: the type with each modifier that has no default at its first context,
+   * since no mode leaves one out; and the type with the links in front at their defaults, since a build of one modifier
+   * at a time never reads the value where they give none.
    */
   private stored(token: string, chain: Chain, from: number): Chain {
     const segs = token.split('.');

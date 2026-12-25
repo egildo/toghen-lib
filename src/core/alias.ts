@@ -46,7 +46,6 @@ import {
   DesignToken,
   CircularReferenceError,
   InvalidInterpolationError,
-  InvalidTokenError,
   UnresolvableReferenceError,
   type UnresolvableReferenceReason,
 } from './design-token.js';
@@ -503,14 +502,5 @@ export function resolvedTypeOf(token: DesignToken, collection: Collection, mode:
 export function resolveComputed(token: DesignToken, collection: Collection, mode: string, tokenPath: string): unknown {
   const value = resolveTokenValue(token, collection, mode, tokenPath);
   if (!holdsReference(token.$value)) return value;
-  const path = `${collection.name}.${tokenPath}`;
-  try {
-    return computeTokenValue(resolvedTypeOf(token, collection, mode, tokenPath), value, path);
-  } catch (error) {
-    const message = (error as Error).message;
-    const prefix = `Token "${path}"`;
-    throw new InvalidTokenError(
-      message.startsWith(prefix) ? `${prefix} (mode "${mode}")${message.slice(prefix.length)}` : `${prefix} (mode "${mode}"): ${message}`,
-    );
-  }
+  return computeTokenValue(resolvedTypeOf(token, collection, mode, tokenPath), value, `${collection.name}.${tokenPath}`, mode);
 }
