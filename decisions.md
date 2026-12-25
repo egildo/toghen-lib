@@ -1080,3 +1080,18 @@ The entries above marked *not released* since the last release are in this versi
 ## Released: 0.4.2 (25 December 2026)
 
 The entries of 25 December 2026 above that no earlier release holds are in this version.
+
+## A refused value in a chain names its context (25 December 2026)
+
+**Status:** built, not released.
+
+**Where it comes from.** Answer 7a of house's `.reference/plans/workspace/plan-2026-12-25-seventeen-built.md`: let lib name the modifier and the context. It replaces *What stays without a mode*, in *Three words, an error's mode, and an export nothing uses*, above.
+
+- **`contextsOf()` names the context a refused value is written in**, in the place and the spelling lib has for a mode: `Token "ds.space.md" (mode "density=compact"): …`. The error `check()` throws under 15a is the same one, so it names it too.
+- **A value of a set names the token alone**, as before: it is written in no context. Where the context that shows it also gives the type that refuses it, the error names that context. A type that comes from a modifier giving the token no value is not named.
+- **The pair is where the value is written, not always a mode that fails.** Where another modifier's default covers the value, the mode `density=compact` resolves, and the value is refused only where the two contexts meet. The error names the one that holds the value, and not the other.
+- The class is still `InvalidTokenError`, with no field of its own, and the reason after the colon is as before.
+
+**What was measured.** Random documents of one to three modifiers against 0.4.2, in three mixes: 140,277 documents, 420,831 answers of `contextsOf()`. The same are accepted and the same refused, with the same values, and every error is the same but for the name of the context. 132,099 errors name one, and that context gives the token a value or a type each time; 35,132 name the token alone. Of 34,233 builds of one modifier at a time, `check()` threw in 3,221 in both versions, and now names a context in 1,612. In the others the value is a set's.
+
+**What is not covered.** A test on figma's plan: its half comes next, in its own repository.

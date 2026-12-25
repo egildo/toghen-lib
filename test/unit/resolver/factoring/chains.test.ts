@@ -497,6 +497,34 @@ describe('a $type the default context changes', () => {
     const bad = set('base', tok('surface.fill', { $type: 'color', $value: px(8) }));
     assert.throws(() => new Resolver(doc([bad, theme])).contextsOf('surface.fill'), InvalidTokenError);
   });
+
+  it('names the modifier and the context a refused value is written in, and none for a base', () => {
+    const fill = (node: object) => [tok('surface.fill', node)];
+    const refused = (where: string, ...entries: Parameters<typeof doc>[0]) => {
+      const r = new Resolver(doc(entries));
+      const message = `Token "resolved.surface.fill"${where}: value must be a finite number.`;
+      assert.throws(() => r.contextsOf('surface.fill'), { name: 'InvalidTokenError', message });
+      return r;
+    };
+    const size = set('base', ...fill({ $type: 'dimension', $value: px(8) }));
+    const bad = { $value: { unit: 'px' } };
+    const bare = set('base', ...fill({ $type: 'dimension', ...bad }));
+    const tone = mod('tone', { plain: [{}], loud: fill({ $value: px(4) }) }, 'plain');
+    refused(' (mode "tone=loud")', size, mod('tone', { plain: [{}], loud: fill(bad) }, 'plain'));
+    refused(' (mode "tone=plain")', size, mod('tone', { plain: fill(bad), loud: [{}] }, 'plain'));
+    // beneath another link, whose default covers it: no mode built one modifier at a time shows it, and check() throws
+    const cover = mod('cover', { on: fill({ $value: px(2) }), off: [{}] }, 'on');
+    const r = refused(' (mode "tone=loud")', size, mod('tone', { plain: [{}], loud: fill(bad) }, 'plain'), cover);
+    const named = { name: 'InvalidTokenError', message: /^Token "resolved\.surface\.fill" \(mode "tone=loud"\): / };
+    assert.throws(() => r.contextsOf('surface.fill~tone'), named);
+    assert.throws(() => r.resolveContextsToDesignSystem().getCollection('resolved')!.check(), named);
+    // a base is written in no context, whichever context shows it
+    refused('', bare);
+    refused('', bare, tone);
+    // unless it is the context that gives the type which refuses it
+    const untyped = set('base', ...fill(bad));
+    refused(' (mode "tone=plain")', untyped, mod('tone', { plain: fill({ $type: 'dimension' }), loud: fill({ $value: 1 }) }, 'plain'));
+  });
 });
 
 describe('a literal brace in a document', () => {

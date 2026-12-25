@@ -580,7 +580,7 @@ for its modes, its name, its references and its value only.
 It can throw in two cases, where [`contextsOf()`](#method-contextsof) does:
 
 - Another token holds a token's generated path (`<token>~<modifier>`, see [Querying one token across contexts](#querying-one-token-across-contexts)).
-- A value is refused only where two contexts meet, in a mode that was not built, as `resolveContextsToDesignSystem()` leaves it. The document is broken, so `check()` may throw, and the `InvalidTokenError` names the token. For some such documents it answers instead, and does not list the value. `resolveAllToDesignSystem()`, which builds every combination, refuses them all, and its error names the mode too. To see which contexts meet there, ask `valueAt()` under each of `getPermutations()`: it throws under those.
+- A value is refused only where two contexts meet, in a mode that was not built, as `resolveContextsToDesignSystem()` leaves it. The document is broken, so `check()` may throw, and the `InvalidTokenError` names the token and the context the value is written in, as [`contextsOf()`](#method-contextsof) does. For some such documents it answers instead, and does not list the value. `resolveAllToDesignSystem()`, which builds every combination, refuses them all, and its error names the mode too. To see which contexts meet there, ask `valueAt()` under each of `getPermutations()`: it throws under those.
 
 `unresolvable` lists each token, once for each mode, that throws `UnresolvableReferenceError` or
 `CircularReferenceError` when it is resolved there: the reference that failed, exactly as written, braces included,
@@ -1233,7 +1233,14 @@ For a non-factorable property `chains` omits that property and `nonFactorable` n
 
 The chain of an inherited token has the reference to its source as its base, and a link for each modifier that gives it a value of its own. Where the source has no value in some context, the chain keeps the reference: `holes` lists that context for the source, and `valueAt()` throws there.
 
-**Throws** `PathNotFoundError`; a generated-path collision (a document that already holds a token at a generated path) as `InvalidReferenceError`; and `InvalidTokenError`, naming the token, for a `$value` its type rejects, as loading it would.
+**Throws** `PathNotFoundError`; a generated-path collision (a document that already holds a token at a generated path) as `InvalidReferenceError`; and `InvalidTokenError` for a `$value` its type rejects, as loading it would. The message names the token, and the modifier and the context the value is written in, spelled as a mode is:
+
+```
+Token "ds.space.md" (mode "density=compact"): value must be a finite number.
+```
+
+- The pair says where the value is written. A context of another modifier may cover the value in the mode of that name: then it is refused only where the two contexts meet, and that mode still resolves.
+- A value of a set is written in no context, so the message names the token alone. If the context that shows it also gives the type that refuses it, the message names that context.
 
 ### Method: valueAt
 
