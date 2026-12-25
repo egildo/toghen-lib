@@ -1240,7 +1240,7 @@ Token "ds.space.md" (mode "density=compact"): value must be a finite number.
 ```
 
 - The pair says where the value is written. A context of another modifier may cover the value in the mode of that name: then it is refused only where the two contexts meet, and that mode still resolves.
-- A value of a set is written in no context, so the message names the token alone. If the context that shows it also gives the type that refuses it, the message names that context.
+- A value of a set is written in no context, so the message names the token alone. If the context that shows it changes the token's type to one that refuses it, the message names that context.
 
 ### Method: valueAt
 

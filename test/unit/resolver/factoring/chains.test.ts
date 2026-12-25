@@ -521,7 +521,8 @@ describe('a $type the default context changes', () => {
     // a base is written in no context, whichever context shows it
     refused('', bare);
     refused('', bare, tone);
-    // unless it is the context that gives the type which refuses it
+    refused('', bare, mod('tone', { plain: fill({ $type: 'dimension' }), loud: fill({ $value: px(4) }) }, 'plain'));
+    // unless that context changes the type to one that refuses it
     const untyped = set('base', ...fill(bad));
     refused(' (mode "tone=plain")', untyped, mod('tone', { plain: fill({ $type: 'dimension' }), loud: fill({ $value: 1 }) }, 'plain'));
   });

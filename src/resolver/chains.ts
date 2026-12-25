@@ -229,7 +229,7 @@ export class ChainIndex {
    * at a time never reads the value where they give none.
    *
    * The error of a value all of them refuse names the context it is written in, as a mode's name does (`theme=dark`).
-   * A base is written in none, and its error names one only where that context gives the type.
+   * A base is written in none, and its error names one only where that context changes the type.
    */
   private stored(token: string, chain: Chain, from: number): Chain {
     const segs = token.split('.');
