@@ -31,7 +31,7 @@ const builtIn: Record<string, TokenTypeHandler> = {
  * A token's value in the shape lib stores, or an `InvalidTokenError` naming `path`. A value
  * holding a reference is returned as written: it has no shape until it resolves.
  *
- * Every token goes through it on load. It is exported for an adapter that
+ * On load, `Collection.setToken()` does the same with every token. It is exported for an adapter that
  * holds a raw value, written as the document writes it, and needs it in the
  * stored shape; a chain's steps from `Resolver.contextsOf()` come in it already.
  *
@@ -46,11 +46,12 @@ export function normalizeTokenValue(type: string, value: unknown, path: string):
 /**
  * A value's computed form for its type, or an `InvalidTokenError` naming `path`: `normalizeTokenValue`
  * without the reference test. The read gate runs it on a resolved value, which holds no reference by
- * definition, so a literal brace left in one does not let it pass unchecked.
+ * definition, so a literal brace left in one does not let it pass unchecked. Every error of a refused value is made
+ * here, and names `mode` where there is one.
  *
  * @internal
  */
-export function computeTokenValue(type: string, value: unknown, path: string): unknown {
+export function computeTokenValue(type: string, value: unknown, path: string, mode?: string): unknown {
   const handler = builtIn[type];
   if (!handler) return value;
   // The handlers throw plain errors that already name the token; the class says it is the token that is wrong.
@@ -58,7 +59,11 @@ export function computeTokenValue(type: string, value: unknown, path: string): u
     if (handler.normalize) return handler.normalize(value, path);
     handler.validate?.(new DesignToken(value, type), path);
   } catch (e) {
-    throw new InvalidTokenError((e as Error).message);
+    const { message } = e as Error;
+    if (mode === undefined) throw new InvalidTokenError(message);
+    const prefix = `Token "${path}"`;
+    const reason = message.startsWith(prefix) ? message.slice(prefix.length) : `: ${message}`;
+    throw new InvalidTokenError(`${prefix} (mode "${mode}")${reason}`);
   }
   return value;
 }

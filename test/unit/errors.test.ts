@@ -4,6 +4,7 @@ import {
   Collection,
   DesignToken,
   InvalidTokenError,
+  Resolver,
   ResolverValidationError,
   getContextSelector,
   normalizeTokenValue,
@@ -102,6 +103,30 @@ describe('a value its type rejects is InvalidTokenError', () => {
       () => c.setToken('font.bad', new DesignToken('Inter,', 'fontFamily')),
       InvalidTokenError,
       'Token "ds.font.bad": fontFamily "Inter," has an empty family name.',
+    );
+  });
+
+  it('names the mode it is refused in, where two contexts meet', () => {
+    const resolver = new Resolver({
+      version: '2025.10',
+      name: 'ds',
+      sets: {
+        base: { sources: [{ mark: { $type: 'color', $value: { colorSpace: 'srgb', components: [0, 0, 0] } } }] },
+      },
+      modifiers: {
+        shape: {
+          default: 'plain',
+          contexts: { plain: [{}], wide: [{ mark: { $type: 'dimension', $value: { value: 4, unit: 'px' } } }] },
+        },
+        tone: { default: 'quiet', contexts: { quiet: [{}], loud: [{ mark: { $type: 'color' } }] } },
+      },
+      resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/shape' }, { $ref: '#/modifiers/tone' }],
+    });
+    resolver.resolveContextsToDesignSystem();
+    refuses(
+      () => resolver.resolveAllToDesignSystem(),
+      InvalidTokenError,
+      `Token "ds.mark" (mode "wide/loud"): colorSpace 'undefined' is invalid or not supported.`,
     );
   });
 });

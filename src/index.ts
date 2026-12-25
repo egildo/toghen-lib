@@ -52,7 +52,6 @@ export type {
   NormalizedColorValue,
   NormalizedGradient,
   NormalizedLineHeight,
-  NormalizedShadow,
 } from './types/composite-values.js';
 export { normalizeColorToSRGB01 } from './utils/normalize-color.js';
 export { normalizeDimensionToPx, normalizeLineHeight } from './utils/dimensions.js';

@@ -9,9 +9,9 @@ import {
   type UnresolvableReferenceReason,
 } from './design-token.js';
 import { resolveComputed } from './alias.js';
-import { isNameAt, isTokenName } from './alias-syntax.js';
+import { holdsReference, isNameAt, isTokenName } from './alias-syntax.js';
 import type { LeafProperty, NonFactorable, TokenContexts } from '../resolver/chains.js';
-import { normalizeTokenValue } from '../handlers/built-in.js';
+import { computeTokenValue } from '../handlers/built-in.js';
 import type { Resolver } from '../resolver/resolver.js';
 import { cssPropertyName } from '../utils/css-name.js';
 
@@ -487,7 +487,7 @@ export class Collection {
     // Every way a token enters a system ends here, so this is where its value
     // is checked and stored in the one shape adapters read.
     const type = token.$type || inheritedAttribute(this, path, '$type', mode);
-    const value = normalizeTokenValue(type ?? '', token.$value, `${this.name}.${path}`);
+    const value = holdsReference(token.$value) ? token.$value : computeTokenValue(type ?? '', token.$value, `${this.name}.${path}`, mode);
     if (value !== token.$value) {
       token = new DesignToken(value, token.$type, token.$description, token.$extensions);
     }

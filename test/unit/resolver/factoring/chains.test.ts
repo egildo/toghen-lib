@@ -216,7 +216,7 @@ describe('a hole', () => {
       mod('tone', { a: [{}], b: [tok('color.fg', { $value: srgb(1, 0, 0) })] }, 'a'),
     ]),
   );
-  it('is reported as a combination of home modifiers, and not filled', () => {
+  it('is reported as a combination of contexts, and not filled', () => {
     const c = r.contextsOf('color.fg').chains.$value!;
     assert.deepEqual(c.holes, [{ tone: 'a', scheme: 'dark' }]);
     assert.equal(c.base, undefined);
@@ -393,7 +393,7 @@ describe("a chain's values in the shape lib stores", () => {
 });
 
 describe('a $type the default context changes', () => {
-  // The base shows only where every link falls through, so the type it is read as is the one it has there.
+  // The base shows only where no link gives a value, so the type it is read as is the one it has there.
   const white = srgb(1, 1, 1);
   const base = set('base', tok('surface.fill', { $type: 'color', $value: white }));
   const theme = mod('theme', { light: [tok('surface.fill', { $type: 'dimension', $value: '8px' })], dark: [{}] }, 'light');
@@ -407,7 +407,7 @@ describe('a $type the default context changes', () => {
     assert.deepEqual([check.unresolvable, check.uncomputable, check.holes], [[], [], []]);
   });
 
-  it('reads a step of a later link where the links in front of it fall through, for its generated path too', () => {
+  it('reads a step of a later link where the links in front of it give no value, for its generated path too', () => {
     const tone = mod('tone', { plain: [{}], loud: [tok('surface.fill', { $value: '#000000' })] }, 'plain');
     const r = new Resolver(doc([base, tone, theme]));
     const steps = { plain: { value: white, base: true }, loud: { value: { ...srgb(0, 0, 0), hex: '#000000' } } };
@@ -461,7 +461,7 @@ describe('a $type the default context changes', () => {
     const own = label({ $value: 'own' });
     // `dark` is the only context of theme that shows the base, and gives it a type
     assert.deepEqual(baseOf('8px', mod('theme', { light, dark: size }, 'light')), px(8));
-    // tone falls through at its default, so `loud` has no say though it comes first
+    // tone gives no value at its default, so `loud` has no say though it comes first
     const theme = mod('theme', { light, dark: [{}] }, 'light');
     assert.equal(baseOf('8px', mod('tone', { loud: size, plain: [{}], big: own }, 'plain'), theme), '8px');
     // tone does not: `kin` gives the type the defaults give, `loud` does not

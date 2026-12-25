@@ -78,7 +78,7 @@ import type {
   TypographyValue, ShadowValue, BorderValue, StrokeStyleValue, GradientValue, GradientStopValue, GradientKind,
   GradientStopsValue, GradientObjectValue, DimensionValue, DimensionUnit, ColorValue,
   LetterSpacingValue, LetterSpacingUnit, LetterSpacingEmValue,
-  NormalizedColorValue, NormalizedGradient, NormalizedLineHeight, NormalizedShadow,
+  NormalizedColorValue, NormalizedGradient, NormalizedLineHeight,
   // Resolver documents
   ResolverDocument, ResolverInput, ResolverSet, ResolverModifier,
   ModifierContexts, InlineSet, InlineModifier, ResolutionOrderItem, ReferenceObject, TokenSource,
@@ -158,7 +158,7 @@ empty segment (`''`, `a..b`), a segment starting with `$`, or one holding `{` or
 Checks the value against its type and stores it in the type's structured shape.
 See [Token values](#token-values). The type is the token's own `$type`, else the
 nearest group's. A value its type rejects throws `InvalidTokenError` naming the
-token (`Token "ds.space.bad": …`).
+token, and the mode when one is given (`Token "ds.space.bad" (mode "dark"): …`).
 
 Throws `InvalidTokenError` when the path would make one node both a token and a
 group: either a segment along the way already holds a token, or the leaf already holds a group. DTCG forbids that shape (§5.2). The walk used to step *into* the token it found and write the new one as a property of that `DesignToken` object, so the token never appeared in `getAllPaths()`, never resolved, and the library reported nothing:
@@ -580,7 +580,7 @@ for its modes, its name, its references and its value only.
 It can throw in two cases, where [`contextsOf()`](#method-contextsof) does:
 
 - Another token holds a token's generated path (`<token>~<modifier>`, see [Querying one token across contexts](#querying-one-token-across-contexts)).
-- A value is refused only where two contexts meet, in a mode that was not built, as `resolveContextsToDesignSystem()` leaves it. For some such documents `check()` throws, and the `InvalidTokenError` names the token; for others it answers, and does not list the value. `resolveAllToDesignSystem()`, which builds every combination, refuses the same document. To see which contexts meet there, ask `valueAt()` under each of `getPermutations()`: it throws under those.
+- A value is refused only where two contexts meet, in a mode that was not built, as `resolveContextsToDesignSystem()` leaves it. The document is broken, so `check()` may throw, and the `InvalidTokenError` names the token. For some such documents it answers instead, and does not list the value. `resolveAllToDesignSystem()`, which builds every combination, refuses them all, and its error names the mode too. To see which contexts meet there, ask `valueAt()` under each of `getPermutations()`: it throws under those.
 
 `unresolvable` lists each token, once for each mode, that throws `UnresolvableReferenceError` or
 `CircularReferenceError` when it is resolved there: the reference that failed, exactly as written, braces included,
@@ -1088,13 +1088,13 @@ For a document with no modifiers, returns `[{}]` (one permutation, empty input).
 
 ## Querying one token across contexts
 
-> Exported from `@toghen/lib`: the types `LeafProperty`, `Step`, `Chain`, `ChainLink`, `NonFactorable`, `TokenContexts`; the three methods are on `Resolver`. The names *home modifier*, *fall-through*, *chain* and *link* are still candidates to be christened, and the member names that follow them change with the christening.
+> Exported from `@toghen/lib`: the types `LeafProperty`, `Step`, `Chain`, `ChainLink`, `NonFactorable`, `TokenContexts`; the three methods are on `Resolver`. The words *chain*, *link* and *hole* are in the [glossary](./model.md#glossary).
 >
 > This section holds only signatures, shapes and errors. Why the model is this one is in the specs: [the chain](./specs.md#the-chain-model), [generated tokens](./specs.md#generated-tokens), [sparse cells and holes](./specs.md#sparse-cells-and-holes), and [the two consumers](./specs.md#the-two-consumers-of-the-chain).
 
-For one property of a token, a **chain** lists the modifiers that have a say in it, the one that wins first. Each of them makes one **link**, and is the link's *home modifier*: the link gives a value for each context that defines the property, and a **fall-through**, an arrow to the next link, for the others.
+For one property of a token, a **chain** lists the modifiers that have a say in it, the one that wins first. Each of them makes one **link**: a value for each context that defines the property, and an arrow to the next link for the others.
 
-Beneath the last link lies the **base**, the value a set gives; where there is none, a combination of contexts in which every link falls through is a **hole**. The first link belongs to the token itself, and each later one to a **generated path**, `<token>~<modifier>`. A property that cannot be written this way is *non-factorable*, and is read *early-bound*: from the document merged for one choice of contexts, as `resolve()` merges it.
+Beneath the last link lies the **base**, the value a set gives; where there is none, a combination of contexts in which no link gives a value is a **hole**. The first link belongs to the token itself, and each later one to a **generated path**, `<token>~<modifier>`. A property that cannot be written this way is *non-factorable*, and is read *early-bound*: from the document merged for one choice of contexts, as `resolve()` merges it.
 
 Three methods on `Resolver`. A path is a **reference path** (relative to the document, no collection name; see [Reference paths vs lookup paths](#reference-paths-vs-lookup-paths)). A generated path (`color.bg~scheme`) is accepted wherever a path is; a path into a member (`type.body.fontSize`) is refused: ask for the token and read the member. An `input` is a `ResolverInput` that may name any subset of the modifiers; an omitted modifier takes its default.
 
@@ -1111,7 +1111,7 @@ type Step =
   | { hole: true };             // the last link, no base: no value in this context
 
 interface ChainLink {
-  /** The home modifier. */
+  /** The modifier whose contexts decide this link. */
   modifier: string;
   /** The token that carries this link: the token itself for the first, a generated path for the rest. */
   path: string;
@@ -1123,9 +1123,9 @@ interface Chain {
   property: LeafProperty;
   /** Last-winning first. Empty when only sets define the property. */
   links: ChainLink[];
-  /** A set's value when every link falls through; `undefined` if no set defines the property. */
+  /** A set's value, read when no link gives one; `undefined` if no set defines the property. */
   base: unknown;
-  /** Combinations of the links' home modifiers in which the property has no value. Empty unless `base` is undefined. */
+  /** Combinations of contexts of the links' modifiers in which the property has no value. Empty unless `base` is undefined. */
   holes: Array<Record<string, string>>;
 }
 ```
@@ -1139,9 +1139,9 @@ A `$value` chain's values, each step's and the `base`, come in the shape lib sto
 
 Where the type differs between contexts, each value takes the type the token has where that value is read:
 
-1. A step takes the type of its own context: the step's modifier at that context, each link before it at a context that falls through, since the step is read only there, and every other modifier at its default. A modifier with no default defines no type there.
-2. The `base` takes the type where every link falls through.
-3. The context a link falls through at is its default, if that does. Else it is the first that does and gives the same type as the defaults, else the first that does.
+1. A step takes the type of its own context: the step's modifier at that context, each link before it at a context that gives no value, since the step is read only there, and every other modifier at its default. A modifier with no default defines no type there.
+2. The `base` takes the type where no link gives a value.
+3. The context at which a link gives no value is its default, if that gives none. Else it is the first that gives none and has the same type as the defaults, else the first that gives none.
 4. Where the type found so refuses the value, two others are tried in turn: the type with each modifier that has no default at its first context, then the type with the links before the value at their defaults.
 
 ### Type: NonFactorable
@@ -1752,7 +1752,7 @@ uses it.` Uses `culori` internally for color space conversions; `srgb-linear` is
 normalizeTokenValue(type: string, value: unknown, path: string): unknown
 ```
 
-A raw token value in the shape the lib stores for `type`: the function every token's `$value` goes through on load.
+A raw token value in the shape the lib stores for `type`, worked out as every token's `$value` is on load.
 
 - A `'#aa0000'` with type `color` comes back as `{ colorSpace: 'srgb', components, hex }`.
 - A `{ value, unit }` comes back as it is.
@@ -1956,8 +1956,8 @@ Every token is checked against its type when it enters a system, whichever way
 it enters: `Collection.setToken()`, or a resolver document. A value
 that passes is stored in the structured shape, as its computed value: everything
 that can be worked out without an element is worked out. So adapters only ever read one
-shape. A value that fails throws `InvalidTokenError` naming the token, and the member
-of a composite: `Token "ds.shadow.raised": color: …`. A string lib refuses to compute
+shape. A value that fails throws `InvalidTokenError` naming the token, the mode it is stored for, if one is given, and the member
+of a composite: `Token "ds.shadow.raised" (mode "dark"): color: …`. A string lib refuses to compute
 says why: `'<text>' cannot be computed: <reason>`. The principle is in
 [specs.md](./specs.md#token-values).
 

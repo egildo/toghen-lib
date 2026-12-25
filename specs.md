@@ -559,7 +559,7 @@ One case is non-factorable:
 
 A token is reported **only** for this. A `$value` is replaced whole by each context that gives one, so it always factors, a composite and a change of shape included.
 
-A partial is reported **only when the resolver would ever output it**: some way through the contexts, choosing one context per modifier and falling through where none defines the property, reaches the end of `resolutionOrder` with the merged result. A partial that a later modifier hides in every one of its contexts never shows, `valueAt` agrees with `resolve()` everywhere, and the token is factorable: it is not reported, and its chain stops at the later modifier.
+A partial is reported **only when the resolver would ever output it**: some way through the contexts, choosing one context per modifier and passing on where it does not define the property, reaches the end of `resolutionOrder` with the merged result. A partial that a later modifier hides in every one of its contexts never shows, `valueAt` agrees with `resolve()` everywhere, and the token is factorable: it is not reported, and its chain stops at the later modifier.
 
 The report names the token path, the property, the contexts involved (set or modifier, with the context for a modifier) and the reason, in the shape given in [`NonFactorable`](./reference.md#type-nonfactorable). How the case was narrowed is in [decisions.md](./decisions.md#report-do-not-factor-how-the-case-was-narrowed).
 
@@ -568,30 +568,23 @@ The report names the token path, the property, the contexts involved (set or mod
 Take one property of one token and walk `resolutionOrder` **from the end**:
 
 - A **set** is always active. If it defines the property, the walk ends there and its value is the **base**; if not, the walk continues.
-- A **modifier** has contexts, and each context either defines the property or does not. If no context defines it, the modifier is skipped. If some do, the modifier adds a **link**: for each context, its value, or a **fall-through** to whatever lies earlier. If every context defines it, nothing earlier can show through, and the walk ends with no base.
-- If the walk reaches the start with no set having defined the property, then in any cell where every link falls through the token has **no value**: a hole (below).
+- A **modifier** has contexts, and each context either defines the property or does not. If no context defines it, the modifier is skipped. If some do, the modifier adds a **link**: for each context, its value, or a pointer to whatever lies earlier. If every context defines it, nothing earlier can show through, and the walk ends with no base.
+- If the walk reaches the start with no set having defined the property, then in any cell where no link gives a value the token has **no value**: a hole (below).
 
-The vocabulary is a candidate, still to be christened: the glossary and the API members follow whatever the maintainer chooses.
-
-| Candidate | Meaning |
-|---|---|
-| **chain** | the ordered links of one property, last-winning first, with its base |
-| **link** | one modifier's say in a chain: a value per context that defines the property, a fall-through for the others |
-| **home modifier** | the modifier that decides a link |
-| **fall-through** | a context passing the question to the next link |
+The words *chain*, *link* and *hole* are in the [glossary](./model.md#glossary).
 
 A link reads only its own modifier's context. That is the whole point: evaluating a chain asks `input[link.modifier]` and never the whole input, which is the discipline of the nearest frame per collection and of one attribute per modifier. The spike's `evalFactored` is written that way, so its agreement with the resolver means the discipline is enough.
 
 ### What a link is
 
-A link is a modifier and a table from its contexts to a *step*: either `a value` (a literal in the shape lib stores, or a reference, kept as written), or a fall-through. By construction a link is **dense**: every context of the modifier has a step, and a fall-through step is not an absence but an arrow to the next link. The next link is another token, so the arrow is an alias.
+A link is a modifier and a table from its contexts to a *step*: either `a value` (a literal in the shape lib stores, or a reference, kept as written), or an arrow to the next link. By construction a link is **dense**: every context of the modifier has a step, so a context that does not define the property is not an absence: it has the arrow. The next link is another token, so the arrow is an alias.
 
 ### Generated tokens
 
-A chain of *n* links needs *n* tokens to be read as aliases. The first is the token itself, home to the last-winning modifier. The others are **generated tokens**, one per remaining link:
+A chain of *n* links needs *n* tokens to be read as aliases. The first is the token itself, which carries the last-winning modifier's link. The others are **generated tokens**, one per remaining link:
 
-- **Name.** The token's path with `~` and the home modifier's name appended to the last segment: `color.bg` has the generated token `color.bg~scheme`. A name occurs once in `resolutionOrder`, inline or by reference (a repeated one is rejected at construction; see [Resolution Stages](#resolution-stages)), so the name is unique per token.
-- **Value.** The fall-through steps of one link alias the next token: `{color.bg~scheme}`. The last link's fall-through steps carry the base value instead, because a set cannot be an alias target of a modifier's context. Such a step says so (`base: true`), so a consumer that wants only what a context defines reads the flag, and never compares a step with the base.
+- **Name.** The token's path with `~` and the name of the link's modifier appended to the last segment: `color.bg` has the generated token `color.bg~scheme`. A name occurs once in `resolutionOrder`, inline or by reference (a repeated one is rejected at construction; see [Resolution Stages](#resolution-stages)), so the name is unique per token.
+- **Value.** The contexts of one link that define nothing alias the next token: `{color.bg~scheme}`. Those of the last link carry the base value instead, because a set cannot be an alias target of a modifier's context. Such a context's step says so (`base: true`), so a consumer that wants only what a context defines reads the flag, and never compares a step with the base.
 - **Flagged, by the adapter.** The lib never materialises a generated token: it exists only in what a query returns, and is never written into the document. An adapter that materialises one, as a variable or a declaration, should mark it `$extensions["com.toghen"].generated = { of: <path>, modifier: <name> }`, so an export or a person can tell it from an authored token. Whether an adapter does is its own spec's business.
 - **Collisions.** A document that already holds a token at a generated path is an error at the query, not a silent overwrite. `~` is legal in a DTCG name; nothing reserves it.
 
@@ -613,8 +606,8 @@ The last row was measured in the spike, before a `$value` was replaced whole, wh
 
 Two things look alike and are not:
 
-- A **sparse cell** is a context that does not define the property. It is legal, ordinary, and not a defect: the context falls through. A link is dense by construction, so a consumer that needs a value in every mode, as a Figma variable does, gets one: the cell is an alias to the next link or the base. A consumer that may leave a cell empty, as a stylesheet may, can emit the sparse form.
-- A **hole** is a cell where every link falls through and no set defines the property. The token has no value there. A hole is not filled and not guessed; it is **reported**, as the combination of the chain's home modifiers that has no value (`{ scheme: 'dark', tone: 'a' }`), because the author may have meant it and may not. The spike's fixed case has exactly this shape and the resolver agrees: the token is absent from `resolve()` there.
+- A **sparse cell** is a context that does not define the property. It is legal, ordinary, and not a defect: the next link or the base answers there. A link is dense by construction, so a consumer that needs a value in every mode, as a Figma variable does, gets one: the cell is an alias to the next link or the base. A consumer that may leave a cell empty, as a stylesheet may, can emit the sparse form.
+- A **hole** is a cell where no link gives a value and no set defines the property. The token has no value there. A hole is not filled and not guessed; it is **reported**, as the combination of contexts of the chain's modifiers that has no value (`{ scheme: 'dark', tone: 'a' }`), because the author may have meant it and may not. The spike's fixed case has exactly this shape and the resolver agrees: the token is absent from `resolve()` there.
 
 ### The three `Resolver` methods
 
@@ -672,12 +665,12 @@ Synthetic, in the W3C structured shapes. The document's resolved values below we
 
 `button.bg`, walked from the end: `density` does not define it and is skipped; `tone` defines it in `primary` only, so it is a link; `scheme` defines it in `dark` only, so it is a link; `base` defines it, so the walk ends. Its `$type` and `$description` are defined only by the set, so those chains have no links and are read from the base. Its `$value` chain has two links, and so one generated token:
 
-- `button.bg`, home modifier `tone`: `primary` is `{ colorSpace: 'srgb', components: [0.1, 0.4, 0.9] }`; `neutral` falls through to `{button.bg~scheme}`.
-- `button.bg~scheme`, generated, home modifier `scheme`: `dark` is `{ colorSpace: 'srgb', components: [0.2, 0.2, 0.2] }`; `light` carries the base, `{ colorSpace: 'srgb', components: [0.9, 0.9, 0.9] }`.
+- `button.bg`, the link of `tone`: `primary` is `{ colorSpace: 'srgb', components: [0.1, 0.4, 0.9] }`; `neutral` points to `{button.bg~scheme}`.
+- `button.bg~scheme`, generated, the link of `scheme`: `dark` is `{ colorSpace: 'srgb', components: [0.2, 0.2, 0.2] }`; `light` carries the base, `{ colorSpace: 'srgb', components: [0.9, 0.9, 0.9] }`.
 
 All four points of `scheme` × `tone` agree with `resolve()`: `light`/`neutral` is `[0.9, 0.9, 0.9]`, `dark`/`neutral` is `[0.2, 0.2, 0.2]`, and either scheme with `primary` is `[0.1, 0.4, 0.9]`. A node in `primary` reads `button.bg` from `tone` alone and never looks at `scheme`; one in `neutral` follows the alias and reads `scheme` alone.
 
-`space.gap` (`{value, unit}`, replaced whole by `compact`) and `font.body` (an array, replaced whole) each have one link, home modifier `density`, and generate nothing: `regular` carries the base `{ value: 16, unit: 'px' }` and `['Inter', 'sans-serif']`, `compact` carries `{ value: 12, unit: 'px' }` and `['Inter Tight', 'sans-serif']`.
+`space.gap` (`{value, unit}`, replaced whole by `compact`) and `font.body` (an array, replaced whole) each have one link, that of `density`, and generate nothing: `regular` carries the base `{ value: 16, unit: 'px' }` and `['Inter', 'sans-serif']`, `compact` carries `{ value: 12, unit: 'px' }` and `['Inter Tight', 'sans-serif']`.
 
 The `$extensions` of `shadow.card` are **non-factorable**: `compact` gives only `elevation`, which the resolver merges into the base's (`elevation` 1, `layer` unchanged, checked). They are reported and left early-bound; its `$value` has a chain as any other:
 
@@ -697,7 +690,7 @@ The chain is one answer with two binding rules downstream. That the two differ i
 
 **CSS binds `var()` where the property is declared.** *Cited:* CSS Custom Properties Level 1, §2.3: "custom properties resolve any var() functions in their values at computed-value time, which occurs *before* the value is inherited." A property declared as `var(--x)` at the root is fixed at the root; a modifier set on a subtree changes `--x` there but not the property that referenced it.
 
-*Measured in a browser ([results](https://codeberg.org/Toghen/postcss/src/branch/main/measurements/RESULTS.md), fixtures [c6](https://codeberg.org/Toghen/postcss/src/branch/main/measurements/c6.html) and [c7](https://codeberg.org/Toghen/postcss/src/branch/main/measurements/c7.html)):* under plain override blocks, one per context, the block of an inner modifier overwrote the value an outer modifier had set, and a fall-through chain gave the right value.
+*Measured in a browser ([results](https://codeberg.org/Toghen/postcss/src/branch/main/measurements/RESULTS.md), fixtures [c6](https://codeberg.org/Toghen/postcss/src/branch/main/measurements/c6.html) and [c7](https://codeberg.org/Toghen/postcss/src/branch/main/measurements/c7.html)):* under plain override blocks, one per context, the block of an inner modifier overwrote the value an outer modifier had set, and a chain of aliases, each link pointing to the next, gave the right value.
 
 The rule that follows is for any emitter: a token whose chain reaches a modifier scoped to a subtree must be declared again inside that modifier's blocks, and the chain, through `dependsOn`, says which modifiers those are.
 
@@ -706,9 +699,9 @@ The rule that follows is for any emitter: a token whose chain reaches a modifier
 So a chain maps without a rule of its own:
 
 - one collection per modifier;
-- each link a variable in its home modifier's collection, with a mode per context;
-- a fall-through an alias to the next link;
-- the base the last link's fall-through value.
+- each link a variable in its modifier's collection, with a mode per context;
+- an alias to the next link in each mode whose context defines nothing;
+- the base in those modes of the last link.
 
 The cells must be dense; a link is. A token with one link whose base is a reference needs no chain in Figma at all: the base is an ordinary alias, bound where it is used. Figma needs a chain only for two or more links.
 
@@ -776,7 +769,7 @@ included: a shadow's `color: '#abc'` is a structured colour with `hex: '#aabbcc'
 A hex or a named colour keeps its sRGB value in the W3C `hex` member. The accepted forms are listed in
 [reference.md](./reference.md#token-values).
 
-**Failures are errors.** An invalid value throws with the token's path, on load,
+**Failures are errors.** An invalid value throws with the token's path, and the mode it is stored for if one is given, on load,
 not later in an adapter.
 
 **A font family string with commas is a list.** The format says a `fontFamily` string is one family and an array is several. Authors write the CSS habit anyway, `"'Plex Sans', system-ui, sans-serif"`. Taken as one name, it reaches CSS as a single quoted family the browser cannot find. No real font name holds a comma, so splitting cannot misread one.

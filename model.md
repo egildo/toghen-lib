@@ -203,11 +203,14 @@ The plan for the whole example is in [variable-plan.out.txt](https://codeberg.or
 
 - **apply**: `@apply --name;`, which expands a mixin inside a style rule.
 - **axis**: a named set of mutually exclusive part values, such as `state`. In a component file, a variant property.
+- **chain**: a token's value across contexts: its **links**, the one that wins first at the front, and beneath them the value a set gives, if one does. A token's type, description and extensions have a chain each too. See [the chain model](./specs.md#the-chain-model).
 - **collection**: lib's `Collection`, the tokens of one document. In Figma, a variable collection. Say which.
 - **context**: one value of a modifier, such as `dark`.
 - **fold**: the Figma layout in which a part axis becomes the modes of one shared collection.
 - **group**: a node that holds tokens or groups. A component is one.
+- **hole**: a combination of contexts in which nothing gives a token its value: no **link** of its chain, and no set.
 - **late bound**: of a value, read for the contexts asked about, with every reference followed in those same contexts, though no build made a mode for them. `valueAt()` [answers so](./specs.md#the-three-resolver-methods).
+- **link**: one modifier's say in a **chain**: a value for each context that defines the property, and a pointer to the next link for the others.
 - **local property**: in CSS, `--_<name>`, the property a part re-points on the element for a token it changes. The component whose parts change it resets it to `initial`, so a nested instance starts from its rest.
 - **mixin**: the CSS `@mixin --<path>` that Toghen writes for each group.
 - **mode**: in lib, one column of values in a collection. Each mode built from a resolver document is a combination of contexts, named by them (`dark/regular`), and may be asked for by what differs from the defaults (`theme=dark`). In Figma, one column of a variable collection. Say which.
