@@ -74,7 +74,7 @@ export class InvalidInputError extends Error {
  * - A pointer targets `#/resolutionOrder/…` (forbidden by spec)
  * - A modifier context references another modifier (forbidden by spec)
  * - A `$ref` within `resolutionOrder` points to an inline item (forbidden)
- * - An unsupported external URI scheme is used (e.g. `http://…` or a file path)
+ * - A `$ref` leads outside the document: a URL, or a file (`load` inlines files first)
  *
  * @example
  * ```typescript
