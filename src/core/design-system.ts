@@ -26,12 +26,12 @@ export class DesignSystem {
    *
    * Collections organize related tokens and provide the hierarchical structure
    * for the design system. Each collection must have a unique name and can
-   * contain multiple modes for theming. Once added, tokens within the collection
-   * can be referenced from other collections using the format "collectionName.tokenPath".
+   * contain multiple modes for theming. Once added, its tokens are looked up by
+   * "collectionName.tokenPath". A reference inside a token stays in its own collection.
    *
    * @param collection - The Collection instance to add to the system
    *
-   * @throws {Error} When the provided object is not a Collection instance
+   * @throws {Error} When the provided object is not a Collection instance, or its name is already registered
    *
    * @example
    * ```typescript

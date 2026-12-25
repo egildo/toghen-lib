@@ -1007,3 +1007,59 @@ Two more are refused when they are read, not when they load:
 - A `$value` inside `$extensions` was replaced whole. It is the vendor's, and merges as it did in 0.3.0.
 
 **What was measured.** 700 random documents with none of the new forms, 39,378 answers of every query and build, against 0.3.0: no difference. 7,000 random documents with them against a second reading of the format, written apart: where both give an answer, the only differences are at a name that is a token in one context and a group in another. lib refuses more than that reading does, for the limits in the specs.
+
+## Types and `$extends` (24 December 2026)
+
+**Status:** built, not released.
+
+**Where it comes from.** Answers 14a and 15a of house's `.reference/plans/workspace/plan-2026-12-24-questions.md`.
+
+- **14a. A type that comes by `$extends` wins over the one at the root of a source.** The standard puts the resolved group's own type, after extension, before a parent's (Format §6.7.3), and the root of a source is a parent. lib handed the type at the root to the group first, so a colour file with a group that extends a group of dimensions refused `{ "value": 2, "unit": "px" }` in it. A type the group states itself, in any source, wins over both. Where the other group has no type of its own, nor takes one, the root's stands as before.
+- **15a. `check()` lists a group that states another `$type` than the group it extends**, in the new list `mismatchedTypes`, with both groups and both types. The document loads as it did.
+
+**How.** The inheritance is read twice: once without the types at the roots, to know which groups have a type by extension, and then with those types handed to all the others.
+
+**Readings the answers left open**, each the one that says more:
+
+- The type of the extended group is its own, one it takes itself, or the nearest above it, up to the root of its source: that is the type its tokens have. The heir's is only one it states, so a group that merely stands in a colour file is not listed.
+- A group inside the one that extends is compared with the group whose tokens it takes: `small.hover` with `button.hover`.
+
+**What was measured.** 1,900 random documents, 236,031 answers of every query and build, the older lists of `check()` among them, against 0.4.0: 700 with neither a type at a root nor `$extends`, 700 with types at the roots only, 500 with `$extends` only. No difference, and no group listed. Then 500 with both, 38,256 answers, against 0.4.0 on the same document with each root's type written out by hand on the groups it reaches: no difference. `mismatchedTypes` against a second reading of the rule on those 500: the same in 499. In the last, a name with a `$type` and a `$value` in no context is read as an empty group, and is listed.
+
+## Found in review: types and `$extends` (24 December 2026)
+
+**Status:** built, not released. Faults of the entry above:
+
+- `check()` handed out the list `mismatchedTypes` that the resolver keeps, so a caller that changed it changed every later answer. It is a copy now, as the other lists are.
+- The list was made in a time that grew with the square of the number of groups. It is made in one pass.
+- The specs said that the type at the root of a source reaches a group that extends another only where neither states one. It reaches it wherever no type comes with the other group: over a type that the group states in an earlier source, it wins there as it does over that of any group. That is the limit written under *Known limitations*, and it stands.
+
+## Found in review: the type a chain's value is read as (24 December 2026)
+
+**Status:** built, not released. Found while answer 16a of house's `.reference/plans/workspace/plan-2026-12-24-questions.md` was reviewed in query.
+
+**The fault.** Where the default context gave a token another `$type` than the set beneath it, a dimension in `light` over a color in the base, `contextsOf()` threw `InvalidTokenError`, and `check()` with it, although every mode resolved. 0.4.0 does the same. The base took the type with every modifier at its default, by the ruling *a chain's values come in their stored shape*, and with `light` as the default the base is not read there at all: `light` gives a value of its own. A step of a later link had the same fault, for its type was taken with the links before it at their defaults. Where the wrong type took the value, the answer was silently in the wrong shape: a string `Inter, serif` as a `fontFamily` array.
+
+**The mend.** A value is read as the type it has where it is read: every link before it at a context that falls through, its default if that is one, else the first. The base step and the `base` of a chain now agree there.
+
+**Two cases found with it:**
+
+- A modifier with no default defines no type, by the same ruling, and no mode is without one of its contexts. Where every context gave the type and the one beneath refused the value, `contextsOf()` and `check()` threw. Now, where the type refuses the value, each such modifier is read at its first context. A value that was accepted stays as it was.
+- A build of one modifier at a time (`resolveContextsToDesignSystem()`) loads a document in which a value is refused only where two contexts meet. 0.4.0 answered for some of them, and they must go on working: there the type with the links before it at their defaults has the last word.
+
+**What was measured.** 28,000 random documents whose types change, half of them with few defaults, in both builds, against 0.4.0. The builds, `resolveToken()`, `valueAt()` and `dependsOn()`: no difference. `check()`: the same wherever 0.4.0 answered. `contextsOf()` answers wherever 0.4.0 did. Where every mode resolved, 0.4.0's `check()` threw in 492 of 11,119 builds of every combination, and in 475 of 6,742 of one modifier at a time; now in none and in 19. Of the values both give, in the documents the build of every combination loads, 666 differ. There 0.4.0's is the token's in no mode for 596, and for the other 70 in another mode than the one now taken. In 5,000 documents whose types do not change, no difference in any answer. The corpus "inheritance" of the seeded property test compares 12 cells more and skips 6 more: one token there, which `contextsOf()` refused, is now answered.
+
+**What is left.** The 19, and 18 more whose built modes do not all resolve, are documents that `resolveAllToDesignSystem()` refuses: a value is refused where two contexts meet, a mode that was not built. `check()` throws the error that names the token, as it did in 0.4.0.
+
+## Found in review: a chain's base keeps the shape 0.4.0 gave it where a mode shows it so (24 December 2026)
+
+**Status:** built, not released. It amends *Found in review: the type a chain's value is read as*, above.
+
+- That mend read the base, and a later link's steps, at the first context that falls through where the default does not. Where another context that falls through gives the type the defaults give, 0.4.0's answer was true there, and it changed: a base `Inter, serif`, under a `light` that sets a font and a `print` that only makes it a `fontFamily`, was an array and became a string. That context is now taken before the first one. In 20,000 random documents, 43 values that were true in some mode had changed; now 13. Those that are left were true only with another modifier away from its default, or by a type other than the one 0.4.0 took that happens to give the same shape; they follow the rule the reference states.
+- Tests now hold each part of the choice of the context, and the holes of a generated path. Five parts could be taken out with no unit test failing.
+
+**What was measured.** Another generator, with `$extends`, `$ref`, `$root`, types at the root of a source and eight types: 32,000 documents, against 0.4.0. Where every mode resolved, `check()` threw in 466 of 7,940 builds of every combination and in 528 of 6,003 of one modifier at a time; now in none and in 37, whose documents `resolveAllToDesignSystem()` refuses. No difference in the builds, `resolveToken()` and `valueAt()`, nor in `check()` where 0.4.0 answered, and `contextsOf()` answers wherever it did.
+
+## Released: 0.4.1 (25 December 2026)
+
+The entries above marked *not released* since the last release are in this version.
