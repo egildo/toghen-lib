@@ -2,7 +2,7 @@
 
 The core of [Toghen](https://codeberg.org/Toghen/house): a W3C DTCG design-tokens engine. It reads tokens in the [Format](https://www.w3.org/community/reports/design-tokens/CG-FINAL-format-20251028/) and resolves them through the [Resolver](https://www.w3.org/community/reports/design-tokens/CG-FINAL-resolver-20251028/): references, and every context of every modifier a resolver document declares, such as the dark context of a theme.
 
-Adapters translate its output, the [PostCSS plugin](https://codeberg.org/Toghen/postcss) into CSS and the [Figma plugin](https://codeberg.org/Toghen/figma) into variables and components; they never redefine it.
+Adapters translate its output and never redefine it: the [PostCSS plugin](https://codeberg.org/Toghen/postcss) writes CSS, and the [Figma plugin](https://codeberg.org/Toghen/figma) variables and components.
 
 ```sh
 pnpm add @toghen/lib

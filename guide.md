@@ -72,7 +72,7 @@ onlyBuiltDependencies:
   - "@toghen/postcss"
 ```
 
-Without its line, or with the other version's, a package is not installed. The error `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED` names the package to allow; pnpm 10 stops at the pnpm 11 block with `ERR_PNPM_INVALID_VERSION_UNION`. The second line of each block is for the [PostCSS plugin](https://codeberg.org/Toghen/postcss/src/branch/main/guide.md#set-up-the-pipeline), which installs the same way, beside `@toghen/lib`.
+Without its line the install stops with `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`, naming the package to add. The wrong block stops it too: pnpm 11 or later ignores pnpm 10's and gives the same error, and pnpm 10 refuses the newer one with `ERR_PNPM_INVALID_VERSION_UNION`. The second line of each block is for the [PostCSS plugin](https://codeberg.org/Toghen/postcss/src/branch/main/guide.md#set-up-the-pipeline), which installs the same way, beside `@toghen/lib`.
 
 ## Start from token files
 
@@ -425,7 +425,7 @@ The files are read from the folder of the document the `$ref` is written in.
 
 ## Find which file defines a token
 
-`load()` also returns `origins`, which gives the files that define each token, and `collisions`:
+`load()` also returns `origins`, which gives the files that define each token by its path without the collection, and `collisions`:
 
 ```ts
 const { origins, collisions } = await load('node_modules/@toghen/lib/example/ds.resolver.json', {
@@ -495,7 +495,7 @@ resolver.valueAt('surface.accent', { theme: 'dark', density: 'compact' });
 
 ## Declare how a context appears in CSS
 
-A modifier says how each of its contexts is spelled in CSS, in `$extensions["com.toghen"].css`. The entry takes a `selector` (with `{context}` where the context name goes), an `atRule`, or both, or else a `lightDark`:
+A modifier says how each of its contexts is spelled in CSS, in `$extensions["com.toghen"].css`. The entry takes a `selector` (with `{context}` where the context name goes), an `atRule`, or both:
 
 ```json
 "theme": {
@@ -509,7 +509,7 @@ A modifier says how each of its contexts is spelled in CSS, in `$extensions["com
 
 `getContextSelector()` reads that spelling, and the CSS adapter writes every context from it. See [`getContextSelector`](./reference.md#getcontextselectormodifier-context-contextselector--undefined).
 
-A modifier with exactly two contexts, a light and a dark, can use `lightDark` in place of a selector or an at-rule. The CSS adapter then writes the two colours as one `light-dark()`. See [`getLightDark`](./reference.md#getlightdarkmodifier-lightdark--undefined).
+A modifier with exactly two contexts, a light and a dark, can use `lightDark` in place of a selector or an at-rule. The CSS adapter then writes the two values as one `light-dark()`, which CSS allows for colours only. See [`getLightDark`](./reference.md#getlightdarkmodifier-lightdark--undefined).
 
 ## Add parts to a component
 
