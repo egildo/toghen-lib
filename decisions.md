@@ -1076,3 +1076,7 @@ The entries above marked *not released* since the last release are in this versi
 - **17a. The type `NormalizedShadow` is no longer exported.** No exported function returned it, and postcss, query, ui and figma do not import it. The shadow handler keeps it for itself.
 
 **What stays without a mode.** `contextsOf()` reads a chain, not a mode, so its error names the token alone, and so does the error `check()` throws under 15a.
+
+## Released: 0.4.2 (25 December 2026)
+
+The entries of 25 December 2026 above that no earlier release holds are in this version.
