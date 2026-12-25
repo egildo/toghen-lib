@@ -1059,3 +1059,7 @@ Two more are refused when they are read, not when they load:
 - Tests now hold each part of the choice of the context, and the holes of a generated path. Five parts could be taken out with no unit test failing.
 
 **What was measured.** Another generator, with `$extends`, `$ref`, `$root`, types at the root of a source and eight types: 32,000 documents, against 0.4.0. Where every mode resolved, `check()` threw in 466 of 7,940 builds of every combination and in 528 of 6,003 of one modifier at a time; now in none and in 37, whose documents `resolveAllToDesignSystem()` refuses. No difference in the builds, `resolveToken()` and `valueAt()`, nor in `check()` where 0.4.0 answered, and `contextsOf()` answers wherever it did.
+
+## Released: 0.4.1 (25 December 2026)
+
+The entries above marked *not released* since the last release are in this version.
