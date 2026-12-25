@@ -1,8 +1,10 @@
 # The component model
 
-A component is a group, it supports its subgroups, a part re-points the group; worlds are everything above it.
+This page explains how Toghen describes a component, such as a button: which tokens belong to it, what changes when it is hovered or selected, and what is decided above it, such as the theme. The model in one sentence:
 
-Worlds are explained under [Modifiers and contexts](#modifiers-and-contexts). This page is the explanation the other docs link to. It says what each word means, who sets each choice, and how a choice reaches CSS and Figma. Its example is the document `ds` in [the running example](#the-running-example).
+> A component is a group, it supports its subgroups, a part re-points the group; worlds are everything above it.
+
+Worlds are explained under [Modifiers and contexts](#modifiers-and-contexts). The page says what each word means, who sets each choice, and how a choice reaches CSS and Figma. Its example is the document `ds` in [the running example](#the-running-example).
 
 ## Tokens, groups and paths
 
@@ -15,7 +17,7 @@ A token is a leaf with a `$value`. Its `$type` may come from its group. A group 
     },
 ```
 
-The collection segment may be left out when a document has one collection, as `ds` does. So `button.backgroundColor` names the same token as `ds.button.backgroundColor`. The core reads it so (the one-collection shorthand); a first segment that names the collection is the collection. The full token set is in the [tokens file](./example/button.tokens.json).
+The tokens of one document are a **collection**, named after it, and a full path starts with that name: `ds.button.backgroundColor`. The name may be left out when the design system holds one collection, as here ([the one-collection shorthand](./reference.md#reference-paths-vs-lookup-paths)). The full token set is in the [tokens file](./example/button.tokens.json).
 
 ## Modifiers and contexts
 
@@ -44,7 +46,14 @@ A **part** is a subgroup of a component whose key is a value of its vocabulary. 
 
 - **A child is a subgroup whose key is no vocabulary value.** `button.icon.color` is the color of the icon inside the button. Part keys and child keys share one namespace: `icon` is a child only because no vocabulary value is called `icon`.
 
-**Precedence.** Under a selection of part values, the token that **applies** for a key is the one with more matching parts; on a tie, the one whose latest differing axis comes later in the vocabulary: axes in the order declared, values in the order declared within an axis. A group's key order carries no meaning. The CSS writes rules with more parts after rules with fewer, then in that tie order, and gives every part rule one weight, so the order alone decides and a spelling's weight never does (see [Part spellings](https://codeberg.org/Toghen/postcss/src/branch/main/reference.md#part-spellings)). Under *variant primary, state hover*, the button's background is `button.hover.backgroundColor`, and its text colour `button.primary.color`. Declare the variant axis first and the state axes after. A variant that must keep its look under a state nests its own value, as `button.primary.hover`. Without that, the generic hover part wins over the primary variant's rest.
+**Precedence.** Under a selection of part values, one token **applies** for each key:
+
+1. the one with more matching parts;
+2. on a tie, the one whose latest differing axis comes later in the vocabulary: axes in the order declared, values in the order declared within an axis.
+
+A group's key order carries no meaning. The CSS writes rules with more parts after rules with fewer, then in that tie order, and gives every part rule one weight, so the order alone decides and a spelling's weight never does (see [Part spellings](https://codeberg.org/Toghen/postcss/src/branch/main/reference.md#part-spellings)). Under *variant primary, state hover*, the button's background is `button.hover.backgroundColor`, and its text colour `button.primary.color`.
+
+Declare the variant axis first and the state axes after. A variant that must keep its look under a state nests its own value, as `button.primary.hover`. Without that, the generic hover part wins over the primary variant's rest.
 
 ## The vocabulary
 
@@ -97,7 +106,7 @@ The vocabulary is set once, by whoever writes the tokens. Adapters read it and n
 
 ## The running example
 
-The example is the document `ds`, in [the example's folder](./example/). It has one collection, so its paths may leave the collection out.
+The example is the document `ds`, in [the example's folder](./example/). It is loaded alone, so its paths may leave the collection out.
 
 | Part of `ds` | What it holds |
 |---|---|
@@ -186,7 +195,7 @@ The plan for the whole example is in [variable-plan.out.txt](https://codeberg.or
 | Group | Custom properties named by path, such as `--button-background-color`, and a mixin named after the group | A name prefix: `button/backgroundColor` is one variable. A component file that names the group becomes a component set |
 | Part | A rule under the group, with the part's spelling (`&:where(:hover)`) and the part's own custom property, such as `--button-hover-background-color` | Folded: a mode of the axis's collection, such as `hover` in `state`. Unfolded: a variable of its own, such as `button/selected/backgroundColor` |
 | Rest | The custom property with no part's spelling, such as `--button-background-color` | The `rest` mode of a folded collection, and the rest member of a component |
-| Twin | The same custom property, which the part's rule overwrites | The rest variable's cell in the part's mode, taken from the part token |
+| Twin | The property the group's rule falls back to, such as `--button-background-color`. The part's rule sets the local property `--_button-background-color`, which is read before it | The rest variable's cell in the part's mode, taken from the part token |
 | Vocabulary order | The order of the rules: rules with more parts come after rules with fewer, then the latest differing axis decides, and a later rule wins | Axes are decided in the vocabulary's order, so an earlier axis folds first |
 | Fold | Not a CSS concept: each part is a rule | A part axis becomes the modes of one collection shared by its components, so one variable serves every value |
 
@@ -198,15 +207,20 @@ The plan for the whole example is in [variable-plan.out.txt](https://codeberg.or
 - **context**: one value of a modifier, such as `dark`.
 - **fold**: the Figma layout in which a part axis becomes the modes of one shared collection.
 - **group**: a node that holds tokens or groups. A component is one.
+- **late bound**: of a value, read for the contexts asked about, with every reference followed in those same contexts, though no build made a mode for them. `valueAt()` [answers so](./specs.md#the-three-resolver-methods).
 - **local property**: in CSS, `--_<name>`, the property a part re-points on the element for a token it changes. The component whose parts change it resets it to `initial`, so a nested instance starts from its rest.
 - **mixin**: the CSS `@mixin --<path>` that Toghen writes for each group.
-- **mode**: in lib, the one context chosen per modifier, written `theme=dark`. In Figma, one column of a variable collection. Say which.
+- **mode**: in lib, one column of values in a collection. Each mode built from a resolver document is a combination of contexts, named by them (`dark/regular`), and may be asked for by what differs from the defaults (`theme=dark`). In Figma, one column of a variable collection. Say which.
 - **modifier**: a named choice with its contexts, which makes it a world.
+- **overlay**: a resolver document that borrows sets and modifiers of another one by reference, and adds its own. See [Build on a base: an overlay](./guide.md#build-on-a-base-an-overlay).
+- **overrides map**: a list of references, each with the file to read in its place. See [Theme a system with a map](./guide.md#theme-a-system-with-a-map).
 - **part**: a state or variant of one component, written as a subgroup whose key is a vocabulary value.
 - **pin**: in Figma, the mode a component member sets on its root for each folded axis. Say "Figma mode pin".
+- **product**: the build that holds one mode for every combination of contexts, as against the **sum**.
 - **rest**: a component with no part active: the tokens directly under its group.
 - **set**: a resolver set, a named layer of sources. In Figma, a component set. Say which.
 - **spelling**: the selector fragment or at-rule that says a context or a part value is active.
+- **sum**: the build that holds the defaults, each context on its own and the combinations asked for, as against the **product**. See [The sum and the product](./specs.md#the-sum-and-the-product).
 - **twin**: of a part token along an axis, the token at its path with that axis's part removed. The **rest** of a part token is its path with every part removed.
 - **value**: one member of an axis, such as `hover`.
 - **when-mixin**: a `--when-<modifier>-<context>` mixin that wraps its contents in a context's spelling.
