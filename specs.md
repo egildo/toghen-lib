@@ -4,6 +4,19 @@
 > For the user manual and examples, see [guide.md](./guide.md).
 > For the API surface, see [reference.md](./reference.md).
 
+- [Purpose](#purpose), and [the nine questions the core answers](#the-questions-the-core-answers)
+- [Architecture & Philosophy](#architecture--philosophy)
+- [Data Model](#data-model): token, collection, system
+- [Reference Resolution](#reference-resolution): [two namespaces](#two-namespaces--the-rule-to-get-right), [the grammar](#the-grammar-is-public), [failures](#failures-are-errors-not-warnings), [interpolation](#partial-string-interpolation--a-toghen-extension)
+- [Modes](#modes): [the sum and the product](#the-sum-and-the-product), [strictness](#strictness)
+- [W3C Resolver Module](#w3c-resolver-module): [external sources](#external-sources-where-the-graph-becomes-one-thing), [the overrides map](#the-overrides-map), [resolution stages](#resolution-stages), [inheritance](#inheritance)
+- [Worlds and parts](#worlds-and-parts): the component model's contract
+- [Querying one token across contexts](#querying-one-token-across-contexts): [the chain model](#the-chain-model), [generated tokens](#generated-tokens), [a worked example](#a-worked-example), [the two consumers](#the-two-consumers-of-the-chain)
+- [Token values](#token-values): computed values, and what is refused
+- [Type Handlers](#type-handlers), [Composite Value Interfaces](#composite-value-interfaces), [Error Classes](#error-classes)
+- [Integration Contracts](#integration-contracts): [one CSS name for two adapters](#one-css-name-for-two-adapters)
+- [Key Directories](#key-directories), [Build & Testing](#build--testing), and [known limitations](#known-limitations)
+
 ---
 
 ## Purpose
@@ -25,7 +38,7 @@ asks them, one command each.
 |---|---|---|
 | **system** | Which modifiers there are, with their contexts and defaults; which modes a build made, and which is the default | `load`, `new Resolver`, `Resolver.name`, `getDeclaredVersion`, `getModifiers`, `getModeName`, `getPermutations`, the three builds, `Collection.getModes`, `getDefaultMode`, `modeNamed` |
 | **paths** | What lies under a group, each marked token or group; what a group declares; the lookup path of a reference path and back | `Collection.childrenOf`, `getAllPaths`, `getNodeKind`, `getGroupAttribute`, `DesignSystem.lookupPath`, `referencePath` |
-| **value** | A token's value, or a member's, in a mode; across the modes; what each context says and which definition applies; the value under contexts no build made | `DesignSystem.resolveValue`, `Resolver.contextsOf`, `Resolver.valueAt`, `normalizeTokenValue` and the normalized forms |
+| **value** | A token's value, or a member's, in a mode; across the modes; what each context says and which definition applies; the value under contexts no build made | `DesignSystem.resolveValue`, `Resolver.contextsOf`, `Resolver.valueAt`, `normalizeTokenValue`, `normalizeColorToSRGB01`, `normalizeDimensionToPx`, `normalizeLineHeight`, `normalizeGradient`, `fontFamilyNames` |
 | **type** | A token's type, its own, through a reference, or its group's, in a mode | `DesignSystem.resolveToken` |
 | **refs** | What a token or a raw value refers to, member by member, and a raw string's text with its escapes removed; which modifiers a token depends on, directly and through references | `DesignSystem.referencesOf`, `referencesIn`, `holdsReference`, `referenceTarget`, `parseReferencePath`, `literalText`, `Resolver.dependsOn` |
 | **parts** | The parts a path passes through, its component, its twins and rest; the part a group is; the vocabulary in force; a component's axes in precedence order | `Collection.partsOf`, `partAt`, `vocabularyAt`, `axesOf` |
@@ -71,7 +84,9 @@ The guiding principle is minimalism, powerful yet unobtrusive:
 `DesignToken` instances are immutable. A change is a new instance. This provides:
 
 - **Predictable state**: no side effects, easy data-flow tracing.
-- **Safe sharing**: tokens can be passed freely without fear of mutation. A token's `$value` and `$extensions` are copied when it is made and frozen. A `Resolver` keeps a frozen copy of its document, so what it gives out (a chain's values, a group's attributes) cannot change it, and the caller's document is never changed through it; `resolve()` returns a copy the caller may change. Freezing costs one pass when a value is made and nothing when it is read, where a copy on every read costs on every read. Measured on a document of 1,461 tokens and four modifiers of 2, 2, 3 and 3 contexts: the product build about 1% slower frozen and 16% slower copied on read, reading every token in every mode of the sum build 2% and 8%. The resolver's copy costs about 1.7 ms once, and `resolve()`'s about 1.2 ms a call; the builds do not make the second.
+- **Safe sharing**: tokens can be passed freely without fear of mutation. A token's `$value` and `$extensions` are copied when it is made and frozen. A `Resolver` keeps a frozen copy of its document, so what it gives out (a chain's values, a group's attributes) cannot change it, and the caller's document is never changed through it; `resolve()` returns a copy the caller may change.
+
+  Freezing costs one pass when a value is made and nothing when it is read, where a copy on every read costs on every read. Measured on a document of 1,461 tokens and four modifiers of 2, 2, 3 and 3 contexts: the product build about 1% slower frozen and 16% slower copied on read, reading every token in every mode of the sum build 2% and 8%. The resolver's copy costs about 1.7 ms once, and `resolve()`'s about 1.2 ms a call; the builds do not make the second.
 - **Change detection**: trivial to diff for UI framework integration.
 
 #### Handler Pattern for Extensibility
@@ -79,7 +94,7 @@ The guiding principle is minimalism, powerful yet unobtrusive:
 Instead of bloating `DesignToken` with type-specific methods, type logic lives in dedicated handler modules:
 
 - **Separation of concerns**: `DesignToken` is a data container; type behavior is in handlers.
-- **The core's own**: the handlers check and store each W3C type. They are not exported, and a resolved token carries no methods; an adapter reads a value's normalized forms through the exported functions.
+- **The core's own**: the handlers check and store each type whose shape lib owns. They are not exported, and a resolved token carries no methods; an adapter reads a value's normalized forms through the exported functions.
 
 #### Data-Driven Design
 
@@ -91,14 +106,7 @@ Type registries (e.g., `color-spaces`) define properties declaratively. Adding a
 
 ### DesignToken
 
-The fundamental data unit. Properties:
-
-| Property | Type | Description |
-|---|---|---|
-| `$value` | `any` | Token value: a literal, or a `{path}` reference (document-root-relative; see [Reference Resolution](#reference-resolution)) |
-| `$type` | `string` | Token type, such as `color`, `dimension` or `typography`; `''` for a token without one |
-| `$description` | `string` | Human-readable description; `''` when none was given |
-| `$extensions` | `Record<string, any> \| null` | Optional extension data (W3C-compliant plural field name) |
+The fundamental data unit: `$value`, `$type`, `$description` and `$extensions`. The shape is in the [reference](./reference.md#properties).
 
 **Key behaviors:**
 
@@ -273,7 +281,9 @@ spliced into the surrounding text. The W3C format has no equivalent: there, a
 
 Limits, enforced rather than implied:
 
-- The target must resolve to a **scalar**. An object or array throws `InvalidInterpolationError` instead of stringifying to `[object Object]`. The library lets two objects through, as the string they could have been written as: a dimension (`'24px'`) and a structured colour of any space. A colour is spelled from its space, components and alpha, never from its `hex`, which W3C makes a fallback: an sRGB colour that carries a `hex`, and whose channels and alpha are whole bytes, as the hex those give, the alpha byte appended when the alpha is below 1; any other in CSS Color 4 syntax in its own space (`oklch(0.7 0.1 200)`, `color(srgb 0 0 0 / 0.5)`). Lib's colour reader reads every such spelling back, so a colour interpolated into a `color-mix()` string computes. Colours and dimension strings are stored structured (see *Token values* below), and without this a value that interpolated when written as a string would stop interpolating once it was stored.
+- The target must resolve to a **scalar**. An object or array throws `InvalidInterpolationError` instead of stringifying to `[object Object]`. The library lets two objects through, as the string they could have been written as: a dimension (`'24px'`) and a structured colour of any space.
+
+  A colour is spelled from its space, components and alpha, never from its `hex`, which W3C makes a fallback: an sRGB colour that carries a `hex`, and whose channels and alpha are whole bytes, as the hex those give, the alpha byte appended when the alpha is below 1; any other in CSS Color 4 syntax in its own space (`oklch(0.7 0.1 200)`, `color(srgb 0 0 0 / 0.5)`). Lib's colour reader reads every such spelling back, so a colour interpolated into a `color-mix()` string computes. Colours and dimension strings are stored structured (see *Token values* below), and without this a value that interpolated when written as a string would stop interpolating once it was stored.
 - A target whose own value holds a reference is inserted as its resolved string, not its computed value: with `mix` written `color-mix(in srgb, {ink} 5%, transparent)`, `'x {mix}'` resolves to `'x color-mix(in srgb, #112233 5%, transparent)'`.
 - A doubled brace is a literal brace, removed from the resolved string (see [The grammar is public](#the-grammar-is-public)).
 - `$&`, `` $` ``, `$'` and `$1` in a resolved value stay literal.
@@ -365,38 +375,7 @@ The Resolver handles multi-mode and multi-theme workflows. It reads a `.resolver
 
 ### Document Structure
 
-```json
-{
-  "version": "2025-11-01",
-  "name": "My Design System",
-  "sets": {
-    "foundation": {
-      "sources": [{ "color": { "primary": { "$value": "#0000ff", "$type": "color" } } }]
-    }
-  },
-  "modifiers": {
-    "theme": {
-      "contexts": {
-        "light": [{ "$ref": "#/sets/foundation" }],
-        "dark":  [{ "color": { "primary": { "$value": "#ffffff", "$type": "color" } } }]
-      },
-      "default": "light"
-    }
-  },
-  "resolutionOrder": [
-    { "$ref": "#/sets/foundation" },
-    { "$ref": "#/modifiers/theme" }
-  ]
-}
-```
-
-| Field | Required | Description |
-|---|---|---|
-| `version` | ✅ | `"2025-11-01"` or `"2025.10"` |
-| `resolutionOrder` | ✅ | Ordered merge list: later items override earlier ones |
-| `sets` | — | Named static token layers with a `sources` array |
-| `modifiers` | — | Named conditional layers; each context key is a list of sources |
-| `$defs` | — | Silently ignored (pass-through, per spec MUST) |
+A document has `sets`, `modifiers` and a `resolutionOrder`; the fields and an example are in the [reference](./reference.md#the-document-resolverdocument).
 
 Items in `resolutionOrder` are either JSON Pointer `$ref`s (`#/sets/<name>`, `#/modifiers/<name>`) or inline `{ name, type, sources/contexts }` objects. `Resolver` follows same-document pointers only; file references are inlined first by `load`, below. Pointers follow RFC 6901 (`~1` → `/`, `~0` → `~`). A pointer in a URI fragment may also be percent-encoded, and a name may hold a percent sign of its own, so a segment is read as written first, and percent-decoded only when that names nothing. The same reading gives the target and its name (`pointerKey()`). A set whose sources refer back to it, directly or through other sets, is an `InvalidReferenceError` that gives the cycle, as `load` gives it: §4.2 forbids a circular reference object. Keys beside a `$ref` are overrides, as §4.2 requires, applied shallowly; a modifier's are applied wherever the modifier is read, so a `default` given beside its `$ref` is its default in mode names, `getModifiers()`, the builds and the chains as well as in `resolve()`.
 
@@ -440,9 +419,17 @@ A system is themed by reading the same document with another map. The map is the
 
 ### Resolution Stages
 
-1. **Document validation** *(at construction)*: checks `version`, inline item `name`/`type`, that every set has a `sources` array and every modifier a `contexts` object of such arrays (the standard's two MUSTs, asked also of a set or modifier nothing names or whose `$ref` overrides it, since a misspelt key otherwise gives a system with tokens missing and no error), modifier context counts (0 or 1 context → error), `default` validity, that no two modifiers, and no two contexts of one modifier, have names that differ only in case (an input is matched regardless of case, so the second could never be asked for), that no name in a token tree holds a dot, that a `$root` is a token of a group, and that no name occurs twice in `resolutionOrder`. A name counts whether the item is inline or a `$ref`, and a set counts as a modifier does. The standard's rule is written for inline items; it is applied to references too, since a modifier listed twice would give a chain the same link twice and a generated token the same name twice.
+1. **Document validation** *(at construction)*: checks, in turn:
+   - `version`, and an inline item's `name` and `type`;
+   - that every set has a `sources` array and every modifier a `contexts` object of such arrays, the standard's two MUSTs. It is asked also of a set or modifier nothing names or whose `$ref` overrides it, since a misspelt key otherwise gives a system with tokens missing and no error;
+   - that a modifier has two contexts or more, and that its `default` is one of them;
+   - that no two modifiers, and no two contexts of one modifier, have names that differ only in case: an input is matched regardless of case, so the second could never be asked for;
+   - that no name in a token tree holds a dot, and that a `$root` is a token of a group;
+   - that no name occurs twice in `resolutionOrder`. A name counts whether the item is inline or a `$ref`, and a set counts as a modifier does. The standard's rule is written for inline items; it is applied to references too, since a modifier listed twice would give a chain the same link twice and a generated token the same name twice.
 2. **Input validation** *(at `resolve()`)*: normalizes all keys and values to lowercase (case-insensitive per spec), verifies all non-default modifiers have a selection, rejects unknown keys and invalid context values.
-3. **Ordering & merging**: iterates `resolutionOrder`; selects the active context for each modifier, then deep-merges all token sources. Later items always win on conflict, **per path and per property**: a token given twice keeps the `$description` of the first where the second states none, and a `$value` is replaced whole, a composite's too, so a context that changes a shadow's blur writes the shadow. Only `$extensions` merge, key by key. The `$type` at the root of a source is first handed to the groups and tokens of that source, but for a group that has a type by `$extends`. A node that is then both a token and a group with a token in it, which DTCG forbids (§5.2), is an `InvalidTokenError` in every build; a key beside a `$value` that holds no token (`comment`) is let be.
+3. **Ordering & merging**: iterates `resolutionOrder`; selects the active context for each modifier, then deep-merges all token sources. Later items always win on conflict, **per path and per property**: a token given twice keeps the `$description` of the first where the second states none, and a `$value` is replaced whole, a composite's too, so a context that changes a shadow's blur writes the shadow. Only `$extensions` merge, key by key.
+
+   The `$type` at the root of a source is first handed to the groups and tokens of that source, but for a group that has a type by `$extends`. A node that is then both a token and a group with a token in it, which DTCG forbids (§5.2), is an `InvalidTokenError` in every build; a key beside a `$value` that holds no token (`comment`) is let be.
 4. **Inheritance**: `$extends`, and a `$ref` in place of a token or a group, are read over the merged document ([below](#inheritance)). A document with none skips it.
 5. **Alias resolution**: `Resolver` delegates it to `DesignSystem` when `resolveToDesignSystem()` is called.
 
@@ -508,7 +495,9 @@ In the running example the vocabulary sits on the root, so every group reads it.
   along `selection` is `button.hover.backgroundColor`, and the rest is `button.backgroundColor`. A part token with one
   part has one twin, which is its rest. The CSS adapter re-points the rest; the Figma adapter folds an axis into
   modes through the twin along it. `partsOf` answers both, and whether each is a token.
-- *A group can opt out* (*ruled and built 13 October 2026*). `"com.toghen": { "css": { "parts": false } }` on a group clears the vocabulary in force there: `vocabularyAt` returns `{}` for that group and every group below it, unless a group lower down declares a vocabulary of its own, which starts again from empty. So no key under it is a part. It is for a group that is no component, such as a lookup table, under a vocabulary on the root: `hue.plain.solid.bg`, where `plain` and `solid` are both `variant` values, otherwise throws as two parts of one axis. `false` is the only value besides an object; anything else is the existing invalid-vocabulary error. *Not chosen:* removing one value (`"plain": null`), finer but more grammar, until someone needs it; and the inverse, a vocabulary that applies only to groups marked as components, which changes the model and every existing document. The adapters read the vocabulary through lib, so the PostCSS mixins and the Figma axes follow with no change of their own.
+- *A group can opt out* (*ruled and built 13 October 2026*). `"com.toghen": { "css": { "parts": false } }` on a group clears the vocabulary in force there: `vocabularyAt` returns `{}` for that group and every group below it, unless a group lower down declares a vocabulary of its own, which starts again from empty. So no key under it is a part. It is for a group that is no component, such as a lookup table, under a vocabulary on the root: `hue.plain.solid.bg`, where `plain` and `solid` are both `variant` values, otherwise throws as two parts of one axis. `false` is the only value besides an object; anything else is the existing invalid-vocabulary error.
+
+  *Not chosen:* removing one value (`"plain": null`), finer but more grammar, until someone needs it; and the inverse, a vocabulary that applies only to groups marked as components, which changes the model and every existing document. The adapters read the vocabulary through lib, so the PostCSS mixins and the Figma axes follow with no change of their own.
 
 **Precedence.** Parts that match at once are ordered by the vocabulary: axes in the order they are declared, values in the order declared within an axis, and the later one wins. A group's key order carries no meaning. Declare the variant axis first and the state axes after. A variant that must keep its look under a state nests its own value, as `button.primary.hover`. Without that, a generic `:hover` wins over the primary variant's rest.
 
@@ -533,22 +522,18 @@ stylesheet agree.
 
 **Why.** A state as a modifier gives one world per state. No flat consumer can use that: Style Dictionary, Terrazzo and every hand-written `var()` want `--button-hover-background-color` in one tree, and the resolver specification defines a modifier as a context a caller chooses, which a hover is not. In Figma, a collection per state runs into the mode limit. In CSS, it needs a flag saying the state does not inherit, and a rule for how the state joins a selector: two patches on the same mismatch. A part in the path is what common practice already writes. The alternatives weighed and rejected are in [decisions.md](./decisions.md#from-worlds-and-parts-considered-and-rejected).
 
-**What stays.** Chains, `contextsOf`, `dependsOn` and the sum are all between worlds and are unchanged. A resolver set surviving resolution, for a warning that names two source files, is still wanted and is not decided.
+**Open.** A resolver set surviving resolution, for a warning that names two source files, is still wanted and is not decided.
 
 ---
 
 ## Querying one token across contexts
 
-**Status: built.** The three methods are on `Resolver` (`src/resolver/chains.ts`, glue in `resolver.ts`), tested by fixed cases in the W3C structured shapes and by a seeded property test (`test/unit/resolver/factoring/`) that reproduces `resolve()` at every point of `getPermutations()` for every token and property the report does not name. What stays proposed is the vocabulary, which is still to be christened. Every claim below carries one of these marks:
+**Status: built.** The three methods are on `Resolver` (`src/resolver/chains.ts`, glue in `resolver.ts`), tested by fixed cases in the W3C structured shapes and by a seeded property test (`test/unit/resolver/factoring/`) that reproduces `resolve()` at every point of `getPermutations()` for every token and property the report does not name. Two marks say where a claim below comes from:
 
 | Mark | Meaning |
 |---|---|
 | **cited** | Read in a standard, with the section named |
 | **measured in a browser** | Measured in Chromium and WebKit; the fixtures, the script and the results are tracked in [postcss's `measurements/`](https://codeberg.org/Toghen/postcss/src/branch/main/measurements/RESULTS.md) |
-| **proposed** | A design to be ruled on; may change |
-| **built** | Implemented and covered by the tests named in the status above |
-
-The vocabulary marked *proposed, to be christened* is a candidate, not a name. Nothing is christened until the maintainer says so, and the glossary and the API members below follow whatever is chosen.
 
 ### The problem
 
@@ -586,7 +571,7 @@ Take one property of one token and walk `resolutionOrder` **from the end**:
 - A **modifier** has contexts, and each context either defines the property or does not. If no context defines it, the modifier is skipped. If some do, the modifier adds a **link**: for each context, its value, or a **fall-through** to whatever lies earlier. If every context defines it, nothing earlier can show through, and the walk ends with no base.
 - If the walk reaches the start with no set having defined the property, then in any cell where every link falls through the token has **no value**: a hole (below).
 
-Candidate vocabulary, *proposed, to be christened*:
+The vocabulary is a candidate, still to be christened: the glossary and the API members follow whatever the maintainer chooses.
 
 | Candidate | Meaning |
 |---|---|
@@ -612,15 +597,17 @@ A chain of *n* links needs *n* tokens to be read as aliases. The first is the to
 
 Because the count is *n − 1* per chain, a token that varies on one modifier, which is the common case, generates nothing.
 
-**What it costs, measured.** One four-modifier fixture, shaped like a layered system: scheme (2 contexts), tone (2), hue (3), scale (2) over one base set, so 24 permutations and 40 tokens: primitives that vary on scheme, roles that vary on tone and on hue, size knobs that vary on scale, and a shadow whose `blur` is overridden alone by scale and whose members are overridden by scheme.
+**What it costs, measured.** One four-modifier fixture, shaped like a layered system: scheme (2 contexts), tone (2), hue (3), scale (2) over one base set, so 24 permutations and 40 tokens: primitives that vary on scheme, roles that vary on tone and on hue, size knobs that vary on scale, and a shadow that scale and scheme each give whole, with `$extensions` they give in part.
 
 | Unit | Chains | Links | Chains with two or more links | Variables emitted (one per chain, at least) | Over the 40 tokens |
 |---|---|---|---|---|---|
 | whole token | 40 | 19 | 1 | 41 | 1 |
 | per leaf property | 56 | 25 | 1 | 57 | 17 |
-| per member of `$value` | 79 | 39 | 2 | 81 | 41 |
+| per member of `$value`, in the spike | 79 | 39 | 2 | 81 | 41 |
 
-The "variables emitted" column counts a chain for every property (`$type` and `$description` included), so it overstates what an adapter would emit for `$value` alone; the figure that bears on generated tokens is chains with two or more links: **one** at the whole-token and leaf-property levels (the shadow), two at the per-member level. That shadow, whose `blur` is overridden alone on scale, is also exactly the token the per-leaf-property unit cannot represent: it is reported, and the per-member unit reproduces it.
+The "variables emitted" column counts a chain for every property (`$type` and `$description` included), so it overstates what an adapter would emit for `$value` alone; the figure that bears on generated tokens is chains with two or more links: **one** at the whole-token and leaf-property levels, the shadow. Its `$value` has two links and factors. Its `$extensions`, which two contexts give in part, are the one thing the per-leaf-property unit cannot represent, and are reported.
+
+The last row was measured in the spike, before a `$value` was replaced whole, when scale overrode the shadow's `blur` alone. That was the token the per-leaf-property unit could not represent then, and the per-member unit reproduced it, with two chains of two links or more. The code cannot reproduce the row now.
 
 ### Sparse cells and holes
 
@@ -734,9 +721,9 @@ Each adapter has written its answer:
 - The Figma adapter writes one collection per modifier, in [its specs](https://codeberg.org/Toghen/figma/src/branch/main/specs.md#variables-per-modifier-the-sum).
 - The CSS adapter writes a chain under its `bind: 'chain'` option, checked in two browser engines, in [its reference](https://codeberg.org/Toghen/postcss/src/branch/main/reference.md#bind) (reasons in [its specs](https://codeberg.org/Toghen/postcss/src/branch/main/specs.md#chains)).
 
-### Not changed
+### What a chain does not replace
 
-`resolve()`, `resolveToDesignSystem()`, `resolveAllToDesignSystem()` and `resolveContextsToDesignSystem()` keep their behaviour. The early-bound flat world stays the fallback for everything a chain does not represent, and for any adapter that does not want chains. Nothing requires a design system to be authored in any particular way: any legal resolver document can be asked, and the answer is either a chain or a report.
+The early-bound flat world stays the fallback for everything a chain does not represent, and for any adapter that does not want chains. Nothing requires a design system to be authored in any particular way: any legal resolver document can be asked, and the answer is either a chain or a report.
 
 The rulings on the errors of `valueAt`, the open names and the document-wide check are in [decisions.md](./decisions.md#from-querying-one-token-across-contexts). The check is built: `Collection.check()` lists the holes and the non-factorable tokens of every chain, with the tokens incomplete in some mode, in one call.
 
@@ -842,7 +829,7 @@ a plain `'16px'` and a `calc()` alike:
   author chose `rem` for. `em` mixes only with `em`, in a letter spacing.
 - An angle in `deg`, `grad`, `rad` or `turn` is stored in degrees.
 - Results are rounded to 10 decimal places, so float noise is not stored.
-- A bare `0` is `0px`, as CSS reads a length. Any other bare number is refused for a length.
+- The string `'0'` is `0px`, as CSS reads a length. The number `0` is refused, as any other bare number is.
 - Refused, each with its reason: `%` outside a line height, viewport units, container units, `ch`, `ex`, `em`
   outside a letter spacing, `var()`, a function outside the five, a product of two lengths, a division by a length
   or by zero, a unit the place does not take.
@@ -876,7 +863,7 @@ An adapter writes the type as it writes the length it holds. CSS writes the valu
 
 The members stay in `$value`, not `$extensions`. `textTransform` and `textDecoration` already sit there, and two homes for one idea would split it. A tool that reads only the format's members ignores the rest, which is what the format asks of unknown members.
 
-**A token may be defined in one context only.** A component token that applies only while an element is pressed must not be declared at rest, where another rule's value stands. The resolver format already says this: the token is in the `pressed` context's source and in no base set. The lib accepts such a token. In the modes where no set defines it, it is absent: `getToken` and `resolveToken` find nothing there, and the default mode does not hold it. This is not a hole (see *Sparse cells and holes*): no link was meant to reach it.
+**A token may be defined in one context only.** A component token that applies only while an element is pressed must not be declared at rest, where another rule's value stands. The resolver format already says this: the token is in the `pressed` context's source and in no base set. The lib accepts such a token. In the modes where no set defines it, it is absent: `getToken` and `resolveToken` find nothing there, and the default mode does not hold it. Its chain has a hole there (see [Sparse cells and holes](#sparse-cells-and-holes)), and `check()` reports it, in `holes` and in `incomplete`. The report is not an error: here the author meant it.
 
 **What is checked when it resolves.** A value holding a reference has no shape until it
 resolves, so it is stored as written and computed by the read gate when it is read, in each
@@ -886,7 +873,7 @@ checked as untyped on load. A type lib does not own (`number`, `duration`, `cubi
 
 ## Type Handlers
 
-The core checks and stores each W3C type through a handler of its own; the handlers are not exported. A handler's
+The core checks and stores each type whose shape it owns through a handler of its own; the handlers are not exported. A handler's
 `normalize(value, path)` returns the value in the type's structured shape, and is what [Token values](#token-values)
 runs.
 
@@ -951,7 +938,7 @@ member by member.
 
 ## Error Classes
 
-Every error is a named export with an `instanceof` check. The table of classes, what throws each and what each carries is in the [reference](./reference.md#error-classes); this file does not repeat it. The design rule behind them is in *Failures are errors, not warnings* above: a wrong path, a dangling reference and an undeclared mode each throw rather than pass text through, and the class says which of the three it was.
+Every failure of a lookup, a resolution or a document has a named, exported class. The helpers that read a value or a path on its own, and `DesignSystem.addCollection()`, throw a plain `Error`; the [reference](./reference.md#error-classes) lists them. The table of classes, what throws each and what each carries is there too; this file does not repeat it. The design rule behind them is in *Failures are errors, not warnings* above: a wrong path, a dangling reference and an undeclared mode each throw rather than pass text through, and the class says which of the three it was.
 
 ---
 
@@ -971,7 +958,7 @@ The plugin depends on:
 - `DesignSystem` / `DesignToken` access, `referencePath()`, and the reference grammar
 - Primitive and composite value handling, `normalizeColorToSRGB01()`
 - The component model: `partsOf()`, `axesOf()`, `childrenOf()` and `applies()`, for a component's folds and a component file's groups. The plugin does not call `getContextSelector()`: it reads a context's CSS spelling, and an element state is a part, not a modifier.
-- `cssPropertyName()`, `cssLinkName()` and `cssIdentifier()`, for a variable's code syntax and a key's spelling
+- `cssPropertyName()` and `cssLinkName()`, for a variable's code syntax
 
 ### One CSS name for two adapters
 
@@ -1023,6 +1010,10 @@ document data both adapters read, applied by one function here. Until then the
 default is the only rule, and `propertyName` is an escape hatch that gives the
 agreement up.
 
+### With `@toghen/query`
+
+It asks the nine questions, one command each, through `load`, the three builds and the methods in [the table](#the-questions-the-core-answers). It works out one thing itself, in `check`: the tokens whose type differs between modes.
+
 ### With `@toghen/ui`
 
 The design system of the Figma plugin's screen. It is loaded with `load` and resolved with `resolveContextsToDesignSystem()` when its stylesheet is built, and then run through `@toghen/postcss`.
@@ -1035,7 +1026,7 @@ The design system of the Figma plugin's screen. It is loaded with `load` and res
 src/
 ├── core/           # DesignToken, Collection, DesignSystem; the reference engine and its grammar
 ├── handlers/       # Type implementations, one per type, and the colour-space registry
-├── resolver/       # W3C Resolver types, errors, implementation; load, the chains, a context's CSS spelling
+├── resolver/       # W3C Resolver types, errors, implementation; load, the chains, inheritance, a context's CSS spelling
 ├── types/          # Exported value-shape contracts (composite values)
 └── utils/          # The colour reader, the numeric grammar, CSS names, font families, the normalized forms
 ```

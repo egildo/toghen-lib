@@ -2,6 +2,8 @@
 
 *21 October 2026. Investigation only: nothing in the source, tests or other docs was changed.*
 
+**A record, not a to-do list.** Nearly all it found was ruled on and built the same day; the rulings are in [decisions.md](./decisions.md#ruled-the-core-answers-nine-questions-21-october-2026) and the entries after it. Exports it lists may be gone, and its file paths are those of the repository before it was split. It is kept because the rulings and `@toghen/query` cite its numbers.
+
 The sentence under review:
 
 > The core loads token sources and the resolver, builds the data structure, and answers questions about it (references, contexts, dependencies, parts and the component model); consumers ask and never re-derive, and a question enters the core only when two consumers ask it.

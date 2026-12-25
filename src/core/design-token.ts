@@ -163,16 +163,17 @@ export class UnresolvableReferenceError extends PathNotFoundError {
  *
  * @example
  * ```typescript
- * // '{spacing.md}' resolves to { value: 16, unit: 'px' } — not a scalar,
- * // so this throws rather than emitting "0 2px 4px [object Object]".
- * new DesignToken('0 2px 4px {spacing.md}', 'shadow');
+ * // 'a' holds [1, 2], which is not a scalar. A dimension or a colour would be
+ * // spelled as CSS spells it.
+ * collection.setToken('b', new DesignToken('x {a}', ''));
+ * system.resolveValue('ds.b'); // throws InvalidInterpolationError
  * ```
  */
 export class InvalidInterpolationError extends InvalidTokenError {
   /** The reference exactly as written, braces included. */
   public readonly reference: string;
 
-  /** Collection-relative path of the token that contained the reference. */
+  /** Lookup path of the token that contained the reference, collection included: `ds.b`. */
   public readonly tokenPath: string;
 
   constructor(message: string, reference: string, tokenPath: string) {
@@ -187,8 +188,8 @@ export class InvalidInterpolationError extends InvalidTokenError {
  * Represents a single, immutable design token compliant with the W3C Design Tokens specification.
  *
  * Design tokens are the visual design atoms of the design system — specifically, they are named entities
- * that store visual design attributes. This class ensures immutability by deep cloning values and
- * provides methods for safe token manipulation that return new instances rather than modifying existing ones.
+ * that store visual design attributes. This class ensures immutability by deep cloning and freezing values.
+ * It has no methods: a change is a new DesignToken.
  *
  * The class follows the W3C Design Tokens format with core properties:
  * - `$value`: The actual value of the token (color, dimension, etc.)
@@ -257,7 +258,7 @@ export class DesignToken {
    *
    * // Token with full metadata
    * const complexToken = new DesignToken(
-   *   { r: 255, g: 0, b: 0 },
+   *   { colorSpace: 'srgb', components: [1, 0, 0] },
    *   'color',
    *   'Error state color',
    *   { category: 'semantic', usage: 'error-states' }
