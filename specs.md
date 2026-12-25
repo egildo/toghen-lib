@@ -1012,7 +1012,7 @@ agreement up.
 
 ### With `@toghen/query`
 
-It asks the nine questions, one command each, through `load`, the three builds and the methods in [the table](#the-questions-the-core-answers). It holds no semantics of its own.
+It asks the nine questions, one command each, through `load`, the three builds and the methods in [the table](#the-questions-the-core-answers). It works out one thing itself, in `check`: the tokens whose type differs between modes.
 
 ### With `@toghen/ui`
 

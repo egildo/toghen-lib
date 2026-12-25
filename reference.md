@@ -839,7 +839,7 @@ Implements the W3C Design Tokens Resolver specification for multi-mode and multi
 new Resolver(document: ResolverDocument)
 ```
 
-Validates the document on construction. Throws `ResolverValidationError` if the document is invalid, and `InvalidTokenError` for a name in it that no path can hold (see [Error classes](#error-classes)). Safe to create once and call `resolve()` many times with different inputs. The resolver keeps a frozen copy of the document: a change to the document afterwards does not reach it, and what it gives out from the document (a chain's values, a modifier's `$extensions`, a group's attributes in a build) is frozen, so changing it in place throws a `TypeError`.
+Validates the document on construction. Throws `ResolverValidationError` if the document is invalid, and `InvalidTokenError` for a name in it with a dot, or a misplaced `$root` (see [Error classes](#error-classes)). Safe to create once and call `resolve()` many times with different inputs. The resolver keeps a frozen copy of the document: a change to the document afterwards does not reach it, and what it gives out from the document (a chain's values, a modifier's `$extensions`, a group's attributes in a build) is frozen, so changing it in place throws a `TypeError`. A chain's value that lib converted from a string is a new object at each call: it is not frozen, and changing it does not reach the resolver either.
 
 ### The document: `ResolverDocument`
 
@@ -897,7 +897,7 @@ Besides groups and tokens with a `$value`, a tree may hold these forms of the fo
 |---|---|
 | `"$type"` at the root of a source | The type of the tokens of that source which have none nearer. It does not reach another source, nor a group that has a type from the group it extends. A source that takes a group by a fragment (`color.tokens.json#/color`) keeps that group's type, or the nearest above it |
 | `"$root"` in a group | The group's own token, `color.brand.$root` in a path and `{color.brand.$root}` in a reference. Its CSS name is the group's, `--color-brand`. `{color.brand}` still names a group, and is refused |
-| `"$extends": "{group}"` or `"#/group"` in a group | The group has the tokens of the other, but for those it gives itself, and its attributes. Below |
+| `"$extends": "{group}"` or `"#/group"` in a group | The group takes the other's tokens, but for those it gives itself, and the other's attributes. The rules are below |
 | `"$ref": "#/group"` in place of a group | The same as `$extends` |
 | `"$ref": "#/group/token"` in place of a token | A whole reference to that token, with its `$type`, `$description`, `$deprecated` and `$extensions`. One written beside the `$ref` wins. A context may give another `$ref` |
 
@@ -1033,7 +1033,7 @@ Wherever a mode is accepted, against a collection built by `resolveAllToDesignSy
 - `theme=dark density=compact` is that combination.
 - Naming a default (`theme=light`) is the default mode.
 - A name may hold a space or an `=`: `contrast=high contrast theme=dark` is two pairs, since a pair begins at the name of a modifier the document declares, the longest that fits there.
-- So a misspelt modifier after a pair is read as part of that pair's context, and the error names it so: `modifier 'theme' has no context 'dark densty=compact'`.
+- A misspelt modifier after a pair is therefore read as part of that pair's context, and the error names it so: `modifier 'theme' has no context 'dark densty=compact'`.
 
 The full name (`dark/compact`) keeps working. `Collection.modeNamed()` does the translation, and throws `InvalidModeError` for an unknown modifier, an unknown context, or a combination the collection did not build.
 
@@ -1500,7 +1500,7 @@ These throw a plain `Error`, since they know no token to name: `normalizeColorTo
 
 | Class | Thrown by | Common causes |
 |---|---|---|
-| `InvalidTokenError` | `Collection.setToken`, `Collection.setGroupAttribute`, `Collection.getGroupAttribute`, the parts methods (`vocabularyAt()`, `partsOf()`, `partAt()`, `axesOf()`, `applies()`), `normalizeTokenValue()`, `DesignSystem.resolveValue()`, `resolveToken()`, the three builds of `Resolver`, `valueAt()`, `contextsOf()`, the `Resolver` constructor | [Below](#causes-of-invalidtokenerror). The `DesignToken` constructor itself never throws |
+| `InvalidTokenError` | `Collection.setToken`, `Collection.setGroupAttribute`, `Collection.getGroupAttribute`, the parts methods (`vocabularyAt()`, `partsOf()`, `partAt()`, `axesOf()`, `applies()`), `normalizeTokenValue()`, `DesignSystem.resolveValue()`, `resolveToken()`, the three builds of `Resolver`, `valueAt()`, `contextsOf()`, `Collection.check()`, the `Resolver` constructor | [Below](#causes-of-invalidtokenerror). The `DesignToken` constructor itself never throws |
 | `PathNotFoundError` | `DesignSystem.resolveValue()`, `referencesOf()`, `cssPropertyNameOf()`, `valueAt()`, `contextsOf()`, `dependsOn()` | The path names no token; for `valueAt()`, also a token with no value under the input |
 | `UnresolvableReferenceError` | Resolution engine | A `{reference}` inside a `$value` names no token, names a group, or is malformed; or a `$value` or a member of one is a JSON Pointer `{ "$ref": … }` (W3C §7.1.2), which is not supported yet. Extends `PathNotFoundError`; carries `reference` (a `$ref`'s pointer), `tokenPath` (relative to the collection), `collectionName`, `mode`, `reason` (`'not-found' \| 'group' \| 'no-value' \| 'malformed' \| 'unsupported'`): the members of the type `UnresolvableReferenceDetails`, the constructor's second argument |
 | `InvalidInterpolationError` | Resolution engine | A non-scalar was interpolated into a string, or a colour that cannot be written, which an untyped token may hold: its space is not one lib knows, or its components are too few. Extends `InvalidTokenError`; carries `reference` and `tokenPath`, here a lookup path with the collection in front |
@@ -1520,7 +1520,7 @@ In a document:
 
 In a path:
 
-- a segment that is empty or starts with `$`, a final `$root` aside;
+- a segment that is empty, starts with `$` (a final `$root` aside), or holds `{` or `}`. An empty name, or one with a brace, in a document is refused when a system is built;
 - a path that would make one node both a token and a group;
 - a group attribute set on a token's path, or an attribute name without `$`;
 - a path nesting two parts of one axis.
@@ -1528,6 +1528,7 @@ In a path:
 In a value or a vocabulary:
 
 - a value its type rejects, on load or once it resolves;
+- an array of `DesignToken`s as a `$value`;
 - an invalid parts vocabulary, or a key that is a value of two axes.
 
 ### Causes of `ResolverValidationError`
@@ -1543,7 +1544,7 @@ The document:
 A set or a modifier:
 
 - a set with no `sources` array, or a modifier with no `contexts` object of such arrays (`load()` too);
-- a modifier with no context or only one, which is a set;
+- a modifier with no context, or with only one: that is a set;
 - a `default` that names none of the modifier's contexts;
 - two modifiers, or two contexts of one modifier, whose names differ only in case.
 
@@ -1558,7 +1559,7 @@ A `$ref` in the resolver document:
 
 - one that names nothing, or does not start with `#/`;
 - a pointer to `#/resolutionOrder/…`, or one that goes on past the name of a set or modifier (`#/sets/base/sources/0`);
-- a modifier that refers to a modifier;
+- a set or a modifier whose sources refer to a modifier;
 - a set whose sources refer back to it. The message gives the cycle.
 
 Inheritance:
@@ -2044,7 +2045,8 @@ Documents that an older version loaded and this one refuses:
 | A `resolutionOrder` that is missing or misspelt | The array. The message names the keys that may be the misspelling | `ResolverValidationError` |
 | Two modifiers, or two contexts of one, whose names differ only in case | Another name for one of them | `ResolverValidationError` |
 | A pointer to an object inside a set, `#/sets/base/inner` | A set of its own, and a pointer to that | `InvalidReferenceError` |
-| A `$extends`, or a `$ref` in place of a token or a group, that names nothing, a file, a value, itself, or a group in some contexts only | A group or a token of the document, the same in every context | `InvalidReferenceError` or `CircularReferenceError`, at the first question |
+| A `$extends`, or a `$ref` in place of a token or a group, that names nothing, a file, a value, or itself | A group or a token of the document | `InvalidReferenceError` or `CircularReferenceError`, at the first question |
+| A `$extends`, or a `$ref` in place of a group, written in some contexts of a modifier only, or naming another group in each | The same one in a set, or in every context | `InvalidReferenceError`, at the first question |
 | A token inside a token, `{ "a": { "$value": …, "b": { "$value": … } } }` | The outer one as `a.$root`, in the references to it too | `InvalidTokenError` |
 | A name with a dot, `"1.5"` | `"1_5"`, in the references to it too | `InvalidTokenError` |
 | A `$root` at the root of a source, or one that holds tokens | A token with a name, or the tokens beside the `$root` | `InvalidTokenError` |
