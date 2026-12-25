@@ -580,7 +580,7 @@ for its modes, its name, its references and its value only.
 It throws in two cases, where [`contextsOf()`](#method-contextsof) does:
 
 - Another token holds a token's generated path (`<token>~<modifier>`, see [Querying one token across contexts](#querying-one-token-across-contexts)).
-- A value is refused only where two contexts meet, in a mode that was not built, as `resolveContextsToDesignSystem()` leaves it. The `InvalidTokenError` names the token. To see which contexts, build that combination, or all of them with `resolveAllToDesignSystem()`: the build refuses the value there.
+- A value is refused only where two contexts meet, in a mode that was not built, as `resolveContextsToDesignSystem()` leaves it. The `InvalidTokenError` names the token. `resolveAllToDesignSystem()`, which builds every combination, refuses the same document. To see which contexts meet there, ask `valueAt()` under each of `getPermutations()`: it throws under those.
 
 `unresolvable` lists each token, once for each mode, that throws `UnresolvableReferenceError` or
 `CircularReferenceError` when it is resolved there: the reference that failed, exactly as written, braces included,
