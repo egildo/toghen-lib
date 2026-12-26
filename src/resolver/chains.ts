@@ -15,10 +15,10 @@
  *
  * See specs.md, "Querying one token across contexts".
  */
-import { isTokenName } from '../core/alias-syntax.js';
+import { holdsReference, isTokenName } from '../core/alias-syntax.js';
 import { referencesIn } from '../core/alias.js';
 import { CircularReferenceError, PathNotFoundError, UnresolvableReferenceError } from '../core/design-token.js';
-import { normalizeTokenValue } from '../handlers/built-in.js';
+import { computeTokenValue } from '../handlers/built-in.js';
 import { InvalidReferenceError } from './errors.js';
 
 type Rec = Record<string, any>;
@@ -227,28 +227,33 @@ export class ChainIndex {
    * value, two others may take it, in this order: the type with each modifier that has no default at its first context,
    * since no mode leaves one out; and the type with the links in front at their defaults, since a build of one modifier
    * at a time never reads the value where they give none.
+   *
+   * The error of a value all of them refuse names the context it is written in, as a mode's name does (`theme=dark`).
+   * A base is written in none, and its error names one only where that context changes the type.
    */
   private stored(token: string, chain: Chain, from: number): Chain {
     const segs = token.split('.');
     const modifiers = this.entries.filter((e) => e.kind === 'modifier');
     const defaults = new Map(modifiers.map((e) => [e.name, e.default]));
     const at = new Map(defaults);
-    const norm = (v: unknown, own: Array<[modifier: string, context: string]> = []) => {
-      const as = (where: typeof at) =>
-        normalizeTokenValue(this.typeAt(segs, new Map([...where, ...own])) ?? '', v, `${this.where.collection}.${token}`);
+    const norm = (v: unknown, own?: [modifier: string, context: string], isBase?: true) => {
+      if (holdsReference(v)) return v;
+      const typeIn = (where: typeof at) => this.typeAt(segs, own ? new Map([...where, own]) : where);
+      const as = (where: typeof at, mode?: string) => computeTokenValue(typeIn(where) ?? '', v, `${this.where.collection}.${token}`, mode);
       for (const where of [at, new Map(modifiers.map((e) => [e.name, at.get(e.name) ?? Object.keys(e.contexts)[0]]))]) {
         try {
           return as(where);
         } catch {}
       }
-      return as(defaults);
+      const named = own && (!isBase || typeIn(defaults) !== this.typeAt(segs, new Map([...defaults, [own[0], undefined]])));
+      return as(defaults, named ? own.join('=') : undefined);
     };
     const links: ChainLink[] = [];
     for (const [i, l] of chain.links.entries()) {
       if (i >= from) {
         const steps = Object.entries(l.steps).map(([c, s]): [string, Step] => [
           c,
-          'value' in s ? { ...s, value: norm(s.value, [[l.modifier, c]]) } : s,
+          'value' in s ? { ...s, value: norm(s.value, [l.modifier, c], s.base) } : s,
         ]);
         links.push({ ...l, steps: Object.fromEntries(steps) });
       }
