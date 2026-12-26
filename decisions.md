@@ -1095,3 +1095,7 @@ The entries of 25 December 2026 above that no earlier release holds are in this 
 **What was measured.** Random documents of one to three modifiers against 0.4.2, in three mixes: 140,277 documents, 420,831 answers of `contextsOf()`. The same are accepted and the same refused, with the same values, and every error is the same but for the name of the context. 132,099 errors name one, and that context gives the token a value or a type each time; 35,132 name the token alone. Of 34,233 builds of one modifier at a time, `check()` threw in 3,221 in both versions, and now names a context in 1,612. In the others the value is a set's.
 
 **What is not covered.** A test on figma's plan: its half comes next, in its own repository.
+
+## Released: 0.4.3 (26 December 2026)
+
+The entries of 25 December 2026 above that no earlier release holds are in this version.
